@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafd;
+  --fg: #14213d;
+  --muted: #526075;
+  --border: #e3e7ee;
+  --border-strong: #cbd3e1;
+  --accent: #1b64be;
+  --accent-hover: #15519a;
+  --accent-soft: #eef4fd;
+  --success: #008a17;
+  --warn: #b45309;
+  --danger: #d92d20;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  margin: 0;
+  padding: 0;
+}
+
+/* Tabular numerals across all metrics, tables, inputs, and badges */
+.tabular-nums,
+table,
+td,
+th,
+input[type="number"],
+input[type="date"],
+.metric-val {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Browser Surfaces (Impeccable Craft Floor) */
+::selection {
+  background-color: #d8e8fc;
+  color: #14213d;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f4f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c5cfde;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9aa8bc;
+}
+
+/* Custom Range Slider (1-52W) */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  background: #dde3ee;
+  border-radius: 999px;
+  outline: none;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #1b64be;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(20, 33, 61, 0.28);
+  cursor: pointer;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type="range"].studio-slider::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #1b64be;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(20, 33, 61, 0.28);
+  cursor: pointer;
+}
