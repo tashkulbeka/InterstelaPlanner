@@ -1,6 +1,22 @@
-export type ForecastMethodId = 'arimax' | 'trend' | 'ses' | 'seasonal' | 'naive';
+export type ForecastMethodId =
+  | 'arimax'
+  | 'ensemble'
+  | 'holt_winters'
+  | 'trend'
+  | 'theta'
+  | 'ses'
+  | 'wma'
+  | 'seasonal'
+  | 'linear'
+  | 'naive';
 
-export type ImputationMethod = 'linear' | 'locf' | 'median';
+export type MissingDataHandling =
+  | 'interpolate'
+  | 'moving_average'
+  | 'locf'
+  | 'median'
+  | 'zero'
+  | 'drop_rows';
 
 export type ReferencePriceRule =
   | 'rolling_75th_13w'
@@ -29,6 +45,8 @@ export interface ExtractedHeaderInfo {
   originalName: string;
   detectedType: 'date' | 'number' | 'string';
   nonNullCount: number;
+  emptyCount: number;
+  totalRows: number;
   uniqueCount: number;
   sampleValues: string[];
   suggestedRole: HeaderRole;
@@ -39,11 +57,21 @@ export interface FilterDefinition {
   datasetId: string;
   fieldKey: string;
   label: string;
+  sourceHeaders: string[]; // headers connected via the visual drag-wire mapper
   role: HeaderRole | 'model';
   controlType: FilterControlType;
   enabled: boolean;
   options: string[];
   updatedAt: string;
+}
+
+export interface EmptyCellMapRow {
+  rowLabel: string; // e.g., column/series name (North 1..South 5)
+  cells: {
+    colLabel: string; // e.g., week date or row index
+    isEmpty: boolean;
+  }[];
+  emptyCount: number;
 }
 
 export interface WeeklyObservation {
@@ -53,13 +81,13 @@ export interface WeeklyObservation {
   isHistorical: boolean;
   rawSales: number | null;
   rawPrice: number | null;
-  imputedPrice: number | null;
-  isPriceImputed: boolean;
+  cleanSales: number;
+  imputedPrice: number;
+  wasEmptyCell: boolean;
   regularPrice: number;
   discountPct: number;
   isPromo: boolean;
   seasonEvent: 'Regular Week' | 'Black Friday' | 'Pre-Christmas' | 'Easter';
-  extraMetrics?: Record<string, number | string | null>;
 }
 
 export interface CanonicalEntity {
@@ -67,14 +95,11 @@ export interface CanonicalEntity {
   label: string;
   region: string;
   product: string;
-  demandClass: 'Steady' | 'Promotional' | 'Volatile' | 'Regime Shift';
+  demandClass: 'Steady' | 'Promotional' | 'Volatile' | 'Shift';
   attributes: Record<string, string>;
   activeWeeks: number;
-  missingPrices: number;
-  zeroSalesWeeks: number;
+  emptyCellsCount: number;
   cv: number;
-  hasRegimeShift: boolean;
-  regimeShiftWeek: string | null;
 }
 
 export interface CanonicalDataset {
@@ -88,6 +113,9 @@ export interface CanonicalDataset {
   entities: CanonicalEntity[];
   observationsByEntity: Record<string, WeeklyObservation[]>;
   extractedHeaders: ExtractedHeaderInfo[];
+  emptyCellGrid: EmptyCellMapRow[];
+  totalEmptyCells: number;
+  remainingEmptyCellsAfterClean: number;
   filterDefinitions: FilterDefinition[];
 }
 
@@ -106,7 +134,6 @@ export interface ModelEvaluation {
   forecast52: number[];
   ciLow52: number[];
   ciHigh52: number[];
-  holdoutPredictions: { week: string; actual: number; predicted: number }[];
   parameterSummary: string;
 }
 
@@ -118,85 +145,57 @@ export interface EntityForecastBundle {
   models: Record<ForecastMethodId, ModelEvaluation>;
 }
 
-export interface PromoWeekAuditRow {
-  entityId: string;
-  region: string;
-  product: string;
-  week: string;
-  actualPrice: number;
-  referencePrice: number;
-  discountPct: number;
-  seasonEvent: string;
-  actualUnits: number;
-  baselineUnits: number;
-  extraUnits: number;
-  actualUpliftPct: number;
-  breakevenRevUpliftPct: number;
-  breakevenMarginUpliftPct: number | null;
-  netRevenueDelta: number;
-  netMarginDelta: number;
-  paysOffRevenue: boolean;
-  paysOffMargin: boolean;
-}
+export type VizType =
+  | 'line'
+  | 'bar'
+  | 'area'
+  | 'histogram'
+  | 'pie'
+  | 'scatter'
+  | 'kpi'
+  | 'forecast_table'
+  | 'data_table';
 
-export interface EntityPromoSummary {
-  entityId: string;
-  region: string;
-  product: string;
-  elasticityBeta: number;
-  upliftPer10PctCut: number;
-  rSquared: number;
-  promoWeeksCount: number;
-  profitableRevCount: number;
-  netRevenueImpact: number;
-  netMarginImpact: number;
-  baselineByWeek: Record<string, number>;
-  events: PromoWeekAuditRow[];
-  scatterPoints: { logPriceRatio: number; logUnitRatio: number; week: string; discountPct: number }[];
-}
+export type XAxisField =
+  | 'week'
+  | 'product'
+  | 'region'
+  | 'entity'
+  | 'seasonEvent'
+  | 'promoStatus'
+  | 'price';
 
-export interface ExceptionRecord {
-  entityId: string;
-  region: string;
-  product: string;
-  week: string;
-  type: 'Missing Price' | 'Pre-Launch Zero' | 'Interior Zero Gap' | 'Demand Spike' | 'Regime Shift';
-  detail: string;
-  handling: string;
-}
+export type YMetricField =
+  | 'units'
+  | 'price'
+  | 'revenue'
+  | 'discountPct'
+  | 'rowCount';
 
-export type WidgetType =
-  | 'kpi_strip'
-  | 'demand_chart'
-  | 'price_chart'
-  | 'promo_uplift_chart'
-  | 'elasticity_scatter'
-  | 'price_simulator_table'
-  | 'model_table'
-  | 'consensus_table'
-  | 'promo_audit_table'
-  | 'quality_table';
+export type AggregationMethod =
+  | 'sum'
+  | 'avg'
+  | 'count'
+  | 'min'
+  | 'max'
+  | 'median';
 
-export type ChartStyleType = 'line' | 'area' | 'bar' | 'composed' | 'scatter';
+export type GridSpan = 3 | 4 | 6 | 8 | 9 | 12;
 
 export interface WidgetConfig {
   id: string;
-  type: WidgetType;
   title: string;
-  span: 4 | 5 | 6 | 7 | 8 | 12;
-  height?: 260 | 340 | 420;
-  chartStyle?: ChartStyleType;
-  aggregation?: 'sum' | 'mean' | 'by_entity' | 'by_region';
-  showActuals?: boolean;
-  showBaseline?: boolean;
-  showForecasts?: boolean;
-  showConfidence?: boolean;
-  showPromoBands?: boolean;
-  showPriceOverlay?: boolean;
-  showImputedDots?: boolean;
-  visibleColumns?: string[];
-  sortBy?: string;
-  sortDir?: 'asc' | 'desc';
+  vizType: VizType;
+  span: GridSpan;
+  height: 260 | 320 | 400;
+  xAxis: XAxisField;
+  yMetric: YMetricField;
+  aggregation: AggregationMethod;
+  includeForecast: boolean;
+  showConfidence: boolean;
+  showBaseline: boolean;
+  histogramBins?: number;
+  scopedEntities?: string[]; // optional per-widget entity subset
 }
 
 export interface SavedView {
@@ -204,7 +203,7 @@ export interface SavedView {
   name: string;
   category: string;
   datasetId: string;
-  attachedFilterKeys: string[];
+  attachedFilterKeys: string[]; // includes 'date_range', 'forecast_models', plus filter fieldKeys
   filterSelections: Record<string, string[]>;
   selectedModels: ForecastMethodId[];
   horizonWeeks: number; // 1..52
@@ -219,7 +218,7 @@ export interface SavedView {
 
 export interface PlannerRuntimeSettings {
   holdoutWeeks: 8 | 13 | 20;
-  imputationMethod: ImputationMethod;
+  missingDataHandling: MissingDataHandling;
   referencePriceRule: ReferencePriceRule;
   promoThresholdPct: number;
   grossMarginPct: number;

@@ -1,258 +1,247 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
-import type { ChartStyleType } from '@/types/studio';
+import React, { useEffect, useRef, useState } from 'react';
 
-export interface SvgSeriesSpec {
+const SLICE_PALETTE = [
+  '#1b64be',
+  '#e85d04',
+  '#0f766e',
+  '#b45309',
+  '#0284c7',
+  '#15803d',
+  '#be123c',
+  '#334155',
+  '#65a30d',
+  '#64748b',
+];
+
+function useMeasuredWidth(fallback = 620) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 80) setWidth(Math.round(w));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return { ref, width };
+}
+
+export function fmtVal(v: number, isCurrency = false, isPct = false): string {
+  if (!Number.isFinite(v)) return '0';
+  if (isPct) return `${v.toFixed(1)}%`;
+  const prefix = isCurrency ? '€' : '';
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '-' : '';
+  if (abs >= 1_000_000) return `${sign}${prefix}${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 10_000) return `${sign}${prefix}${(abs / 1_000).toFixed(1)}k`;
+  if (isCurrency) return `${sign}€${abs.toFixed(2)}`;
+  if (abs < 10 && Math.round(abs) !== abs) return `${sign}${abs.toFixed(2)}`;
+  return `${sign}${Math.round(abs).toLocaleString('en-US')}`;
+}
+
+export interface CartesianSeries {
   key: string;
   label: string;
   color: string;
   dashed?: boolean;
-  asBar?: boolean;
-  strokeWidth?: number;
 }
 
-export interface TimeChartPoint {
-  week: string;
-  fullWeek: string;
+export interface CartesianPoint {
+  xLabel: string;
+  fullLabel: string;
   isForecast?: boolean;
-  isPromo?: boolean;
-  isImputed?: boolean;
   ciLow?: number | null;
   ciHigh?: number | null;
   values: Record<string, number | null | undefined>;
 }
 
-interface SeriesTimeChartProps {
-  data: TimeChartPoint[];
-  series: SvgSeriesSpec[];
-  height: number;
-  chartStyle: ChartStyleType;
-  showConfidence?: boolean;
-  showPromoBands?: boolean;
-  showImputedDots?: boolean;
-  imputedSeriesKey?: string;
-  yPrefix?: string;
-  forecastStartIndex?: number;
-}
-
-function formatAxisVal(v: number, prefix = ''): string {
-  if (Math.abs(v) >= 1_000_000) return `${prefix}${(v / 1_000_000).toFixed(1)}M`;
-  if (Math.abs(v) >= 1_000) return `${prefix}${(v / 1_000).toFixed(1)}k`;
-  if (prefix === '€') return `€${v.toFixed(0)}`;
-  return `${prefix}${Math.round(v)}`;
-}
-
-export function SeriesTimeChart({
+/**
+ * 1. Line / Bar / Area Cartesian Chart (1:1 pixel-measured SVG — never collapses)
+ */
+export function UniversalCartesianChart({
   data,
   series,
-  height,
-  chartStyle,
+  mode,
+  svgHeight,
   showConfidence = false,
-  showPromoBands = false,
-  showImputedDots = false,
-  imputedSeriesKey,
-  yPrefix = '',
   forecastStartIndex,
-}: SeriesTimeChartProps) {
+  isCurrency = false,
+  isPct = false,
+}: {
+  data: CartesianPoint[];
+  series: CartesianSeries[];
+  mode: 'line' | 'bar' | 'area';
+  svgHeight: number;
+  showConfidence?: boolean;
+  forecastStartIndex?: number;
+  isCurrency?: boolean;
+  isPct?: boolean;
+}) {
+  const { ref, width: W } = useMeasuredWidth(620);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
 
-  const W = 920;
-  const H = height;
-  const padL = 56;
-  const padR = 18;
-  const padT = 18;
-  const padB = 30;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const H = Math.max(170, svgHeight);
+  const padL = 54;
+  const padR = 16;
+  const padT = 14;
+  const padB = 28;
+  const plotW = Math.max(40, W - padL - padR);
+  const plotH = Math.max(40, H - padT - padB);
 
-  if (data.length === 0) {
+  if (data.length === 0 || series.length === 0) {
     return (
       <div
+        ref={ref}
+        style={{ height: H }}
         className="flex items-center justify-center text-xs text-muted"
-        style={{ height }}
       >
-        No data in selected range
+        No data in selected scope
       </div>
     );
   }
 
   let maxVal = 0;
-  let minVal = Infinity;
-
   data.forEach((pt) => {
     series.forEach((s) => {
       const v = pt.values[s.key];
-      if (v !== null && v !== undefined && Number.isFinite(v)) {
-        if (v > maxVal) maxVal = v;
-        if (v < minVal) minVal = v;
+      if (v !== null && v !== undefined && Number.isFinite(v) && v > maxVal) {
+        maxVal = v;
       }
     });
-    if (showConfidence && pt.ciHigh !== null && pt.ciHigh !== undefined) {
-      if (pt.ciHigh > maxVal) maxVal = pt.ciHigh;
+    if (showConfidence && pt.ciHigh && pt.ciHigh > maxVal) {
+      maxVal = pt.ciHigh;
     }
   });
-
-  if (!Number.isFinite(minVal)) minVal = 0;
-  const yMin = yPrefix === '€' ? Math.max(0, Math.floor(minVal * 0.85)) : 0;
-  const yMax = Math.max(yMin + 10, maxVal * 1.1);
+  const yMax = maxVal > 0 ? maxVal * 1.12 : 10;
 
   const xAt = (i: number) =>
-    data.length <= 1 ? padL + plotW / 2 : padL + (i / (data.length - 1)) * plotW;
-  const yAt = (v: number) =>
-    padT + plotH - ((v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+    mode === 'bar'
+      ? padL + ((i + 0.5) / Math.max(1, data.length)) * plotW
+      : data.length <= 1
+      ? padL + plotW / 2
+      : padL + (i / (data.length - 1)) * plotW;
 
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map(
-    (t) => yMin + t * (yMax - yMin)
-  );
-  const xTickStep = Math.max(1, Math.ceil(data.length / 8));
+  const yAt = (v: number) => padT + plotH - (Math.max(0, v) / yMax) * plotH;
 
-  // Confidence polygon path
-  let ciPolygonPoints = '';
-  if (showConfidence) {
-    const upperPts: string[] = [];
-    const lowerPts: string[] = [];
+  const tickCount = 4;
+  const yTicks = Array.from({ length: tickCount + 1 }, (_, i) => (i / tickCount) * yMax);
+  const maxXTicks = Math.max(3, Math.floor(plotW / 76));
+  const xStep = Math.max(1, Math.ceil(data.length / maxXTicks));
+
+  // Confidence band polygon
+  let ciPoints = '';
+  if (showConfidence && mode !== 'bar') {
+    const up: string[] = [];
+    const dn: string[] = [];
     data.forEach((pt, idx) => {
-      if (
-        pt.ciHigh !== null &&
-        pt.ciHigh !== undefined &&
-        pt.ciLow !== null &&
-        pt.ciLow !== undefined
-      ) {
-        upperPts.push(`${xAt(idx).toFixed(1)},${yAt(pt.ciHigh).toFixed(1)}`);
-        lowerPts.unshift(`${xAt(idx).toFixed(1)},${yAt(pt.ciLow).toFixed(1)}`);
+      if (pt.ciHigh !== null && pt.ciHigh !== undefined && pt.ciLow !== null && pt.ciLow !== undefined) {
+        up.push(`${xAt(idx).toFixed(1)},${yAt(pt.ciHigh).toFixed(1)}`);
+        dn.unshift(`${xAt(idx).toFixed(1)},${yAt(pt.ciLow).toFixed(1)}`);
       }
     });
-    if (upperPts.length >= 2) {
-      ciPolygonPoints = [...upperPts, ...lowerPts].join(' ');
-    }
+    if (up.length >= 2) ciPoints = [...up, ...dn].join(' ');
   }
 
-  const buildLineAndArea = (key: string) => {
-    const segments: { line: string; area: string }[] = [];
-    let curPts: { x: number; y: number }[] = [];
-
+  const buildSegments = (key: string) => {
+    const segs: { line: string; area: string; singlePt?: { x: number; y: number } }[] = [];
+    let pts: { x: number; y: number }[] = [];
     const flush = () => {
-      if (curPts.length >= 2) {
-        const line = curPts
-          .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+      if (pts.length >= 2) {
+        const line = pts
+          .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
           .join(' ');
-        const baseY = yAt(yMin).toFixed(1);
-        const area = `${line} L${curPts[curPts.length - 1].x.toFixed(
+        const base = yAt(0).toFixed(1);
+        const area = `${line} L${pts[pts.length - 1].x.toFixed(1)},${base} L${pts[0].x.toFixed(
           1
-        )},${baseY} L${curPts[0].x.toFixed(1)},${baseY} Z`;
-        segments.push({ line, area });
+        )},${base} Z`;
+        segs.push({ line, area });
+      } else if (pts.length === 1) {
+        segs.push({ line: '', area: '', singlePt: pts[0] });
       }
-      curPts = [];
+      pts = [];
     };
 
     data.forEach((pt, idx) => {
       const v = pt.values[key];
       if (v !== null && v !== undefined && Number.isFinite(v)) {
-        curPts.push({ x: xAt(idx), y: yAt(v) });
+        pts.push({ x: xAt(idx), y: yAt(v) });
       } else {
         flush();
       }
     });
     flush();
-    return segments;
+    return segs;
   };
 
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!svgRef.current) return;
-    const rect = svgRef.current.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * W;
-    const clamped = Math.max(padL, Math.min(padL + plotW, relX));
-    const idx = Math.round(((clamped - padL) / Math.max(1, plotW)) * (data.length - 1));
-    setHoverIdx(Math.max(0, Math.min(data.length - 1, idx)));
-  };
+  const barGroupW = (plotW / Math.max(1, data.length)) * 0.72;
+  const singleBarW = Math.max(3, Math.min(36, barGroupW / Math.max(1, series.length)));
 
-  const barWidth = Math.max(2.5, Math.min(14, (plotW / Math.max(1, data.length)) * 0.66));
   const hovered = hoverIdx !== null ? data[hoverIdx] : null;
 
   return (
-    <div className="relative flex flex-col h-full select-none">
-      {/* Compact Legend */}
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 px-2 pb-1 text-[11px] text-muted">
-        {series.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1.5">
-            <span
-              className="inline-block h-2 w-3.5 rounded-sm"
-              style={{
-                backgroundColor: s.color,
-                opacity: s.dashed ? 0.65 : 1,
-              }}
-            />
-            <span className="font-medium text-ink">{s.label}</span>
-          </span>
-        ))}
-        {showConfidence && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-3.5 rounded-sm bg-[#f47230]/20 border border-[#f47230]/40" />
-            <span>80% Band</span>
-          </span>
-        )}
-        {showPromoBands && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-3.5 rounded-sm bg-[#1b64be]/10" />
-            <span>Promo Week</span>
-          </span>
-        )}
-      </div>
+    <div ref={ref} className="w-full select-none">
+      {/* Legend */}
+      {series.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pb-1.5 text-xs text-muted">
+          {series.map((s) => (
+            <span key={s.key} className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: s.color }}
+              />
+              <span className="text-ink font-medium">{s.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
-      <div className="relative flex-1 min-h-0">
+      <div className="relative">
         <svg
-          ref={svgRef}
+          width={W}
+          height={H}
           viewBox={`0 0 ${W} ${H}`}
-          preserveAspectRatio="none"
-          className="w-full h-full overflow-visible"
-          onMouseMove={handleMouseMove}
+          className="block w-full overflow-visible"
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = e.clientX - rect.left - padL;
+            const ratio = Math.max(0, Math.min(1, relX / Math.max(1, plotW)));
+            const idx =
+              mode === 'bar'
+                ? Math.min(data.length - 1, Math.floor(ratio * data.length))
+                : Math.round(ratio * (data.length - 1));
+            setHoverIdx(Math.max(0, Math.min(data.length - 1, idx)));
+          }}
           onMouseLeave={() => setHoverIdx(null)}
         >
-          {/* Horizontal Grid & Y Labels */}
+          {/* Y Grid */}
           {yTicks.map((tv, idx) => {
             const y = yAt(tv);
             return (
               <g key={idx}>
-                <line
-                  x1={padL}
-                  x2={W - padR}
-                  y1={y}
-                  y2={y}
-                  stroke="#eef1f6"
-                  strokeWidth={1}
-                />
+                <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="#edf1f7" />
                 <text
                   x={padL - 8}
-                  y={y + 3.5}
+                  y={y + 4}
                   textAnchor="end"
                   fontSize={11}
-                  fill="#526075"
+                  fill="#64748b"
                 >
-                  {formatAxisVal(tv, yPrefix)}
+                  {fmtVal(tv, isCurrency, isPct)}
                 </text>
               </g>
             );
           })}
 
-          {/* Shaded Promotion Weeks */}
-          {showPromoBands &&
-            data.map((pt, idx) =>
-              pt.isPromo ? (
-                <rect
-                  key={`pro-${idx}`}
-                  x={xAt(idx) - barWidth / 2}
-                  y={padT}
-                  width={barWidth}
-                  height={plotH}
-                  fill="#1b64be"
-                  fillOpacity={0.09}
-                />
-              ) : null
-            )}
-
-          {/* Forecast Horizon Divider */}
+          {/* Forecast Divider */}
           {forecastStartIndex !== undefined &&
             forecastStartIndex > 0 &&
             forecastStartIndex < data.length && (
@@ -260,10 +249,9 @@ export function SeriesTimeChart({
                 <rect
                   x={xAt(forecastStartIndex)}
                   y={padT}
-                  width={W - padR - xAt(forecastStartIndex)}
+                  width={Math.max(0, W - padR - xAt(forecastStartIndex))}
                   height={plotH}
-                  fill="#f8fafd"
-                  fillOpacity={0.65}
+                  fill="#f8fafc"
                 />
                 <line
                   x1={xAt(forecastStartIndex)}
@@ -272,133 +260,125 @@ export function SeriesTimeChart({
                   y2={padT + plotH}
                   stroke="#94a3b8"
                   strokeDasharray="4 4"
-                  strokeWidth={1.2}
                 />
               </g>
             )}
 
-          {/* 80% Confidence Band */}
-          {ciPolygonPoints && (
+          {/* Confidence Interval */}
+          {ciPoints && (
             <polygon
-              points={ciPolygonPoints}
-              fill="#f47230"
-              fillOpacity={0.14}
-              stroke="#f47230"
-              strokeOpacity={0.28}
-              strokeWidth={0.8}
+              points={ciPoints}
+              fill="#e85d04"
+              fillOpacity={0.12}
+              stroke="#e85d04"
+              strokeOpacity={0.25}
             />
           )}
 
-          {/* Series Rendering */}
-          {series.map((s) => {
-            const renderBars =
-              s.asBar ||
-              chartStyle === 'bar' ||
-              (chartStyle === 'composed' && s.key === 'actual');
+          {/* Bars vs Lines/Areas */}
+          {mode === 'bar'
+            ? data.map((pt, dIdx) => {
+                const center = xAt(dIdx);
+                const startX = center - (singleBarW * series.length) / 2;
+                return (
+                  <g key={dIdx}>
+                    {series.map((s, sIdx) => {
+                      const v = pt.values[s.key];
+                      if (v === null || v === undefined || !Number.isFinite(v)) {
+                        return null;
+                      }
+                      const y = yAt(v);
+                      const h = Math.max(1.5, yAt(0) - y);
+                      const fill =
+                        series.length === 1 && data.length <= 14
+                          ? SLICE_PALETTE[dIdx % SLICE_PALETTE.length]
+                          : s.color;
+                      return (
+                        <rect
+                          key={s.key}
+                          x={startX + sIdx * singleBarW}
+                          y={y}
+                          width={Math.max(2, singleBarW - 1)}
+                          height={h}
+                          rx={3}
+                          fill={fill}
+                          fillOpacity={hoverIdx === dIdx ? 1 : 0.86}
+                        />
+                      );
+                    })}
+                  </g>
+                );
+              })
+            : series.map((s) => {
+                const segs = buildSegments(s.key);
+                return (
+                  <g key={s.key}>
+                    {mode === 'area' &&
+                      !s.dashed &&
+                      segs.map(
+                        (seg, i) =>
+                          seg.area && (
+                            <path
+                              key={`a-${i}`}
+                              d={seg.area}
+                              fill={s.color}
+                              fillOpacity={0.14}
+                            />
+                          )
+                      )}
+                    {segs.map((seg, i) =>
+                      seg.singlePt ? (
+                        <circle
+                          key={`pt-${i}`}
+                          cx={seg.singlePt.x}
+                          cy={seg.singlePt.y}
+                          r={4}
+                          fill={s.color}
+                        />
+                      ) : (
+                        <path
+                          key={`l-${i}`}
+                          d={seg.line}
+                          fill="none"
+                          stroke={s.color}
+                          strokeWidth={s.dashed ? 1.6 : 2.3}
+                          strokeDasharray={s.dashed ? '4 4' : undefined}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )
+                    )}
+                  </g>
+                );
+              })}
 
-            if (renderBars && !s.dashed) {
-              return (
-                <g key={s.key}>
-                  {data.map((pt, idx) => {
-                    const v = pt.values[s.key];
-                    if (v === null || v === undefined || !Number.isFinite(v)) {
-                      return null;
-                    }
-                    const y = yAt(v);
-                    const h = Math.max(1, yAt(yMin) - y);
-                    return (
-                      <rect
-                        key={idx}
-                        x={xAt(idx) - barWidth / 2}
-                        y={y}
-                        width={barWidth}
-                        height={h}
-                        fill={s.color}
-                        fillOpacity={0.82}
-                        rx={1.5}
-                      />
-                    );
-                  })}
-                </g>
-              );
-            }
-
-            const segs = buildLineAndArea(s.key);
-            return (
-              <g key={s.key}>
-                {chartStyle === 'area' &&
-                  !s.dashed &&
-                  segs.map((seg, i) => (
-                    <path
-                      key={`area-${i}`}
-                      d={seg.area}
-                      fill={s.color}
-                      fillOpacity={0.12}
-                    />
-                  ))}
-                {segs.map((seg, i) => (
-                  <path
-                    key={`ln-${i}`}
-                    d={seg.line}
-                    fill="none"
-                    stroke={s.color}
-                    strokeWidth={s.strokeWidth ?? (s.dashed ? 1.5 : 2.2)}
-                    strokeDasharray={s.dashed ? '4 4' : undefined}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                ))}
-              </g>
-            );
-          })}
-
-          {/* Imputed Price Dots */}
-          {showImputedDots &&
-            imputedSeriesKey &&
-            data.map((pt, idx) => {
-              const v = pt.values[imputedSeriesKey];
-              if (!pt.isImputed || v === null || v === undefined) return null;
-              return (
-                <circle
-                  key={`imp-${idx}`}
-                  cx={xAt(idx)}
-                  cy={yAt(v)}
-                  r={4}
-                  fill="#d92d20"
-                  stroke="#ffffff"
-                  strokeWidth={1.5}
-                />
-              );
-            })}
-
-          {/* X Axis Line & Labels */}
+          {/* X Axis */}
           <line
             x1={padL}
             x2={W - padR}
             y1={padT + plotH}
             y2={padT + plotH}
-            stroke="#cbd3e1"
-            strokeWidth={1}
+            stroke="#cbd5e1"
           />
           {data.map((pt, idx) => {
             const isLast = idx === data.length - 1;
-            const tooCloseToLast = !isLast && data.length - 1 - idx < xTickStep * 0.65;
-            if ((idx % xTickStep !== 0 || tooCloseToLast) && !isLast) return null;
+            const tooClose = !isLast && data.length - 1 - idx < xStep * 0.65;
+            if ((idx % xStep !== 0 || tooClose) && !isLast) return null;
             return (
               <text
                 key={idx}
                 x={xAt(idx)}
-                y={H - 8}
+                y={H - 7}
                 textAnchor="middle"
-                fontSize={10.5}
-                fill="#526075"
+                fontSize={11}
+                fill="#64748b"
               >
-                {pt.week}
+                {pt.xLabel.length > 12 ? `${pt.xLabel.slice(0, 11)}…` : pt.xLabel}
               </text>
             );
           })}
 
-          {/* Hover Crosshair & Active Dots */}
+          {/* Hover Crosshair */}
           {hoverIdx !== null && hovered && (
             <g>
               <line
@@ -406,63 +386,57 @@ export function SeriesTimeChart({
                 x2={xAt(hoverIdx)}
                 y1={padT}
                 y2={padT + plotH}
-                stroke="#14213d"
-                strokeOpacity={0.35}
+                stroke="#111827"
+                strokeOpacity={0.28}
                 strokeDasharray="3 3"
-                strokeWidth={1}
               />
-              {series.map((s) => {
-                const v = hovered.values[s.key];
-                if (v === null || v === undefined || !Number.isFinite(v)) return null;
-                return (
-                  <circle
-                    key={s.key}
-                    cx={xAt(hoverIdx)}
-                    cy={yAt(v)}
-                    r={4}
-                    fill={s.color}
-                    stroke="#ffffff"
-                    strokeWidth={1.5}
-                  />
-                );
-              })}
+              {mode !== 'bar' &&
+                series.map((s) => {
+                  const v = hovered.values[s.key];
+                  if (v === null || v === undefined || !Number.isFinite(v)) return null;
+                  return (
+                    <circle
+                      key={s.key}
+                      cx={xAt(hoverIdx)}
+                      cy={yAt(v)}
+                      r={4.5}
+                      fill={s.color}
+                      stroke="#ffffff"
+                      strokeWidth={1.8}
+                    />
+                  );
+                })}
             </g>
           )}
         </svg>
 
-        {/* Floating Tooltip */}
         {hoverIdx !== null && hovered && (
           <div
-            className="pointer-events-none absolute top-2 z-20 rounded-lg border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal backdrop-blur-sm"
+            className="pointer-events-none absolute top-2 z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal"
             style={{
-              left: hoverIdx > data.length * 0.62 ? 'auto' : 68,
-              right: hoverIdx > data.length * 0.62 ? 20 : 'auto',
+              left: hoverIdx > data.length * 0.6 ? 'auto' : 64,
+              right: hoverIdx > data.length * 0.6 ? 18 : 'auto',
             }}
           >
-            <div className="font-mono font-bold text-ink mb-1 tabular-nums">
-              {hovered.fullWeek}
-              {hovered.isForecast ? ' (Forecast)' : ''}
+            <div className="font-semibold text-ink mb-1">
+              {hovered.fullLabel}
+              {hovered.isForecast ? ' · Forecast' : ''}
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 tabular-nums">
               {series.map((s) => {
                 const v = hovered.values[s.key];
                 if (v === null || v === undefined || !Number.isFinite(v)) return null;
                 return (
-                  <div
-                    key={s.key}
-                    className="flex items-center justify-between gap-4 tabular-nums"
-                  >
+                  <div key={s.key} className="flex items-center justify-between gap-4">
                     <span className="inline-flex items-center gap-1.5 text-muted">
                       <span
                         className="h-2 w-2 rounded-full"
                         style={{ backgroundColor: s.color }}
                       />
-                      {s.label}:
+                      {s.label}
                     </span>
                     <span className="font-semibold text-ink">
-                      {yPrefix === '€'
-                        ? `€${v.toFixed(2)}`
-                        : Math.round(v).toLocaleString()}
+                      {fmtVal(v, isCurrency, isPct)}
                     </span>
                   </div>
                 );
@@ -475,339 +449,441 @@ export function SeriesTimeChart({
   );
 }
 
-export interface PromoBarItem {
-  label: string;
-  fullWeek: string;
-  entityId: string;
-  actual: number;
-  baseline: number;
-  netRev: number;
-  paysOff: boolean;
-}
-
-export function PromoUpliftSvgChart({
-  rows,
-  height,
+/**
+ * 2. Statistical Histogram Chart (Frequency distribution across bins)
+ */
+export function UniversalHistogramChart({
+  values,
+  binsCount = 12,
+  svgHeight,
+  isCurrency = false,
 }: {
-  rows: PromoBarItem[];
-  height: number;
+  values: number[];
+  binsCount?: number;
+  svgHeight: number;
+  isCurrency?: boolean;
 }) {
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const W = 760;
-  const H = height;
-  const padL = 52;
-  const padR = 16;
-  const padT = 18;
-  const padB = 30;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const { ref, width: W } = useMeasuredWidth(520);
+  const [hoverBin, setHoverBin] = useState<number | null>(null);
 
-  if (rows.length === 0) {
+  const H = Math.max(170, svgHeight);
+  const padL = 46;
+  const padR = 16;
+  const padT = 16;
+  const padB = 28;
+  const plotW = Math.max(40, W - padL - padR);
+  const plotH = Math.max(40, H - padT - padB);
+
+  if (values.length === 0) {
     return (
       <div
+        ref={ref}
+        style={{ height: H }}
         className="flex items-center justify-center text-xs text-muted"
-        style={{ height }}
       >
-        No promotion weeks in current filter scope.
+        No observations for histogram
       </div>
     );
   }
 
-  const maxY =
-    Math.max(...rows.map((r) => Math.max(r.actual, r.baseline)), 10) * 1.12;
-  const xAt = (i: number) =>
-    padL + ((i + 0.5) / Math.max(1, rows.length)) * plotW;
-  const yAt = (v: number) => padT + plotH - (v / maxY) * plotH;
-  const barW = Math.max(4, Math.min(20, (plotW / rows.length) * 0.64));
+  const minV = Math.min(...values);
+  const maxV = Math.max(...values);
+  const span = maxV - minV || 1;
+  const k = Math.max(5, Math.min(24, binsCount));
+  const step = span / k;
 
-  const baselinePath = rows
-    .map(
-      (r, idx) =>
-        `${idx === 0 ? 'M' : 'L'}${xAt(idx).toFixed(1)},${yAt(r.baseline).toFixed(1)}`
-    )
-    .join(' ');
+  const bins = Array.from({ length: k }, (_, i) => ({
+    lo: minV + i * step,
+    hi: minV + (i + 1) * step,
+    count: 0,
+  }));
 
-  const hovered = hoverIdx !== null ? rows[hoverIdx] : null;
-  const tickStep = Math.max(1, Math.ceil(rows.length / 6));
+  values.forEach((v) => {
+    const idx = Math.min(k - 1, Math.max(0, Math.floor((v - minV) / step)));
+    bins[idx].count++;
+  });
+
+  const maxCount = Math.max(1, ...bins.map((b) => b.count)) * 1.12;
+  const yAt = (c: number) => padT + plotH - (c / maxCount) * plotH;
+  const colW = plotW / k;
 
   return (
-    <div className="relative flex flex-col h-full select-none">
-      <div className="flex items-center gap-4 px-2 pb-1 text-[11px] text-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#008a17]" />
-          <span className="text-ink font-medium">Revenue-Accretive Promo</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#d92d20]" />
-          <span className="text-ink font-medium">Revenue-Dilutive Promo</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-0.5 w-3.5 bg-[#14213d]" />
-          <span className="text-ink font-medium">Regular-Price Baseline</span>
-        </span>
-      </div>
-
-      <div className="relative flex-1 min-h-0">
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-full">
-          {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
-            const v = t * maxY;
-            const y = yAt(v);
-            return (
-              <g key={i}>
-                <line
-                  x1={padL}
-                  x2={W - padR}
-                  y1={y}
-                  y2={y}
-                  stroke="#eef1f6"
-                />
-                <text
-                  x={padL - 8}
-                  y={y + 3.5}
-                  textAnchor="end"
-                  fontSize={11}
-                  fill="#526075"
-                >
-                  {formatAxisVal(v)}
-                </text>
-              </g>
-            );
-          })}
-
-          {rows.map((r, idx) => {
-            const y = yAt(r.actual);
-            const h = Math.max(1, yAt(0) - y);
-            return (
-              <rect
-                key={idx}
-                x={xAt(idx) - barW / 2}
-                y={y}
-                width={barW}
-                height={h}
-                rx={2}
-                fill={r.paysOff ? '#008a17' : '#d92d20'}
-                fillOpacity={hoverIdx === idx ? 1 : 0.82}
-                onMouseEnter={() => setHoverIdx(idx)}
-                onMouseLeave={() => setHoverIdx(null)}
-              />
-            );
-          })}
-
-          <path
-            d={baselinePath}
-            fill="none"
-            stroke="#14213d"
-            strokeWidth={2}
-            strokeLinecap="round"
-          />
-
-          <line
-            x1={padL}
-            x2={W - padR}
-            y1={padT + plotH}
-            y2={padT + plotH}
-            stroke="#cbd3e1"
-          />
-          {rows.map((r, idx) =>
-            idx % tickStep === 0 ? (
+    <div ref={ref} className="relative w-full select-none">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+        {[0, 0.5, 1].map((t, i) => {
+          const cv = t * maxCount;
+          const y = yAt(cv);
+          return (
+            <g key={i}>
+              <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="#edf1f7" />
               <text
-                key={idx}
-                x={xAt(idx)}
-                y={H - 8}
-                textAnchor="middle"
-                fontSize={10}
-                fill="#526075"
+                x={padL - 8}
+                y={y + 4}
+                textAnchor="end"
+                fontSize={11}
+                fill="#64748b"
               >
-                {r.label}
+                {Math.round(cv)}
               </text>
-            ) : null
-          )}
-        </svg>
+            </g>
+          );
+        })}
 
-        {hovered && (
-          <div className="pointer-events-none absolute top-2 right-4 z-20 rounded-lg border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal">
-            <div className="font-bold text-ink">
-              {hovered.entityId} · {hovered.fullWeek}
-            </div>
-            <div className="mt-1 space-y-0.5 tabular-nums">
-              <div>Actual: {hovered.actual.toLocaleString()} u</div>
-              <div>Baseline: {hovered.baseline.toLocaleString()} u</div>
-              <div
-                className={
-                  hovered.paysOff
-                    ? 'font-semibold text-semantic-success'
-                    : 'font-semibold text-semantic-danger'
-                }
-              >
-                Net Rev Δ: {hovered.netRev >= 0 ? '+' : ''}€
-                {hovered.netRev.toLocaleString()}
-              </div>
-            </div>
+        {bins.map((b, i) => {
+          const x = padL + i * colW + 1.5;
+          const y = yAt(b.count);
+          const h = Math.max(1, yAt(0) - y);
+          return (
+            <rect
+              key={i}
+              x={x}
+              y={y}
+              width={Math.max(2, colW - 3)}
+              height={h}
+              rx={3}
+              fill={hoverBin === i ? '#15519a' : '#1b64be'}
+              fillOpacity={hoverBin === i ? 0.95 : 0.8}
+              onMouseEnter={() => setHoverBin(i)}
+              onMouseLeave={() => setHoverBin(null)}
+            />
+          );
+        })}
+
+        <line
+          x1={padL}
+          x2={W - padR}
+          y1={padT + plotH}
+          y2={padT + plotH}
+          stroke="#cbd5e1"
+        />
+
+        {[0, Math.floor(k / 2), k - 1].map((idx) => (
+          <text
+            key={idx}
+            x={padL + (idx + 0.5) * colW}
+            y={H - 7}
+            textAnchor="middle"
+            fontSize={11}
+            fill="#64748b"
+          >
+            {fmtVal(bins[idx].lo, isCurrency)}
+          </text>
+        ))}
+      </svg>
+
+      {hoverBin !== null && bins[hoverBin] && (
+        <div className="pointer-events-none absolute top-2 right-3 rounded-xl border border-border bg-surface/95 px-3 py-1.5 text-xs shadow-modal tabular-nums">
+          <div className="font-semibold text-ink">
+            Bin: {fmtVal(bins[hoverBin].lo, isCurrency)} –{' '}
+            {fmtVal(bins[hoverBin].hi, isCurrency)}
           </div>
-        )}
-      </div>
+          <div className="text-muted">
+            Count: <strong className="text-ink">{bins[hoverBin].count}</strong>{' '}
+            observations
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-export interface ScatterItem {
-  logPriceRatio: number;
-  logUnitRatio: number;
-  week: string;
-  discountPct: number;
-  entity: string;
-}
-
-export function ElasticitySvgScatter({
-  points,
-  slopeBeta,
-  height,
+/**
+ * 3. Pie / Donut Share Chart
+ */
+export function UniversalPieDonutChart({
+  slices,
+  svgHeight,
+  isCurrency = false,
 }: {
-  points: ScatterItem[];
-  slopeBeta: number;
-  height: number;
+  slices: { label: string; value: number }[];
+  svgHeight: number;
+  isCurrency?: boolean;
 }) {
-  const [hovered, setHovered] = useState<ScatterItem | null>(null);
-  const W = 560;
-  const H = height;
-  const padL = 48;
-  const padR = 18;
-  const padT = 18;
-  const padB = 32;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const { ref, width: W } = useMeasuredWidth(420);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  if (points.length === 0) {
+  const H = Math.max(180, svgHeight);
+  const cleanSlices = slices.filter((s) => s.value > 0).slice(0, 10);
+  const total = cleanSlices.reduce((a, s) => a + s.value, 0);
+
+  if (cleanSlices.length === 0 || total <= 0) {
     return (
       <div
+        ref={ref}
+        style={{ height: H }}
         className="flex items-center justify-center text-xs text-muted"
-        style={{ height }}
       >
-        No price-volume observations
+        No positive values to display
       </div>
     );
   }
 
-  const xs = points.map((p) => p.logPriceRatio);
-  const ys = points.map((p) => p.logUnitRatio);
-  const xMin = Math.min(-0.45, ...xs) * 1.08;
-  const xMax = Math.max(0.15, ...xs) * 1.08;
-  const yMin = Math.min(-0.8, ...ys) * 1.08;
-  const yMax = Math.max(0.8, ...ys) * 1.08;
+  const isCompact = W < 340;
+  const cx = isCompact ? W / 2 : Math.min(W * 0.36, H * 0.55 + 16);
+  const cy = H / 2;
+  const outerR = Math.max(44, Math.min(cx - 18, H / 2 - 16));
+  const innerR = outerR * 0.56;
+
+  let startAngle = -Math.PI / 2;
+
+  const arcPath = (a0: number, a1: number, rOut: number, rIn: number) => {
+    // Handle ~100% single slice cleanly
+    if (a1 - a0 >= Math.PI * 1.999) {
+      a1 = a0 + Math.PI * 1.998;
+    }
+    const x0 = cx + rOut * Math.cos(a0);
+    const y0 = cy + rOut * Math.sin(a0);
+    const x1 = cx + rOut * Math.cos(a1);
+    const y1 = cy + rOut * Math.sin(a1);
+    const x2 = cx + rIn * Math.cos(a1);
+    const y2 = cy + rIn * Math.sin(a1);
+    const x3 = cx + rIn * Math.cos(a0);
+    const y3 = cy + rIn * Math.sin(a0);
+    const largeArc = a1 - a0 > Math.PI ? 1 : 0;
+    return [
+      `M ${x0.toFixed(2)} ${y0.toFixed(2)}`,
+      `A ${rOut} ${rOut} 0 ${largeArc} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`,
+      `L ${x2.toFixed(2)} ${y2.toFixed(2)}`,
+      `A ${rIn} ${rIn} 0 ${largeArc} 0 ${x3.toFixed(2)} ${y3.toFixed(2)}`,
+      'Z',
+    ].join(' ');
+  };
+
+  const activeSlice = hoverIdx !== null ? cleanSlices[hoverIdx] : null;
+
+  return (
+    <div ref={ref} className="relative flex items-center w-full select-none" style={{ height: H }}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+        {cleanSlices.map((sl, idx) => {
+          const angle = (sl.value / total) * Math.PI * 2;
+          const a0 = startAngle;
+          const a1 = startAngle + angle;
+          startAngle = a1;
+          const isHovered = hoverIdx === idx;
+          return (
+            <path
+              key={sl.label}
+              d={arcPath(a0, a1, isHovered ? outerR + 4 : outerR, innerR)}
+              fill={SLICE_PALETTE[idx % SLICE_PALETTE.length]}
+              stroke="#ffffff"
+              strokeWidth={2}
+              className="cursor-pointer transition-opacity"
+              onMouseEnter={() => setHoverIdx(idx)}
+              onMouseLeave={() => setHoverIdx(null)}
+            />
+          );
+        })}
+
+        {/* Center Donut Label */}
+        <text
+          x={cx}
+          y={cy - 4}
+          textAnchor="middle"
+          fontSize={11}
+          fill="#64748b"
+        >
+          {activeSlice ? activeSlice.label : 'Total'}
+        </text>
+        <text
+          x={cx}
+          y={cy + 14}
+          textAnchor="middle"
+          fontSize={14}
+          fontWeight={600}
+          fill="#111827"
+        >
+          {activeSlice
+            ? `${((activeSlice.value / total) * 100).toFixed(1)}%`
+            : fmtVal(total, isCurrency)}
+        </text>
+      </svg>
+
+      {/* Right Legend List */}
+      {!isCompact && (
+        <div
+          className="absolute right-2 top-1/2 -translate-y-1/2 space-y-1.5 pr-2 max-h-full overflow-y-auto"
+          style={{ width: Math.max(120, W - cx - outerR - 20) }}
+        >
+          {cleanSlices.map((sl, idx) => {
+            const pct = ((sl.value / total) * 100).toFixed(1);
+            return (
+              <div
+                key={sl.label}
+                onMouseEnter={() => setHoverIdx(idx)}
+                onMouseLeave={() => setHoverIdx(null)}
+                className="flex items-center justify-between gap-2 text-xs cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5 truncate text-ink">
+                  <span
+                    className="h-2.5 w-2.5 rounded-sm shrink-0"
+                    style={{
+                      backgroundColor: SLICE_PALETTE[idx % SLICE_PALETTE.length],
+                    }}
+                  />
+                  <span className="truncate">{sl.label}</span>
+                </span>
+                <span className="font-semibold text-muted tabular-nums shrink-0">
+                  {pct}%
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 4. X vs Y Scatter Plot with OLS Fit Line
+ */
+export function UniversalScatterChart({
+  points,
+  xLabel,
+  yLabel,
+  svgHeight,
+}: {
+  points: { x: number; y: number; label: string }[];
+  xLabel: string;
+  yLabel: string;
+  svgHeight: number;
+}) {
+  const { ref, width: W } = useMeasuredWidth(500);
+  const [hovered, setHovered] = useState<{ x: number; y: number; label: string } | null>(
+    null
+  );
+
+  const H = Math.max(170, svgHeight);
+  const padL = 52;
+  const padR = 16;
+  const padT = 16;
+  const padB = 30;
+  const plotW = Math.max(40, W - padL - padR);
+  const plotH = Math.max(40, H - padT - padB);
+
+  if (points.length === 0) {
+    return (
+      <div
+        ref={ref}
+        style={{ height: H }}
+        className="flex items-center justify-center text-xs text-muted"
+      >
+        No X/Y points available
+      </div>
+    );
+  }
+
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const xMin = Math.min(...xs) * 0.95;
+  const xMax = Math.max(...xs) * 1.05 || 10;
+  const yMin = 0;
+  const yMax = Math.max(...ys) * 1.1 || 10;
 
   const xAt = (v: number) =>
     padL + ((v - xMin) / Math.max(1e-6, xMax - xMin)) * plotW;
   const yAt = (v: number) =>
     padT + plotH - ((v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
 
-  const lineY1 = Math.max(yMin, Math.min(yMax, slopeBeta * xMin));
-  const lineY2 = Math.max(yMin, Math.min(yMax, slopeBeta * xMax));
+  // Simple OLS Trendline y = a + b*x
+  const meanX = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const meanY = ys.reduce((a, b) => a + b, 0) / ys.length;
+  let num = 0;
+  let den = 0;
+  points.forEach((p) => {
+    num += (p.x - meanX) * (p.y - meanY);
+    den += (p.x - meanX) * (p.x - meanX);
+  });
+  const slope = den > 1e-8 ? num / den : 0;
+  const intercept = meanY - slope * meanX;
+  const ty1 = Math.max(yMin, Math.min(yMax, intercept + slope * xMin));
+  const ty2 = Math.max(yMin, Math.min(yMax, intercept + slope * xMax));
 
   return (
-    <div className="relative flex flex-col h-full select-none">
-      <div className="flex items-center justify-between px-2 pb-1 text-[11px] text-muted">
-        <span>X: ln(Actual Price / Ref Price)</span>
-        <span>Y: Seasonally Adjusted ln(Units)</span>
-      </div>
-      <div className="relative flex-1 min-h-0">
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-full">
-          <rect
-            x={padL}
-            y={padT}
-            width={plotW}
-            height={plotH}
-            fill="#f8fafd"
-            stroke="#e3e7ee"
-          />
-          {xMin < 0 && xMax > 0 && (
-            <line
-              x1={xAt(0)}
-              x2={xAt(0)}
-              y1={padT}
-              y2={padT + plotH}
-              stroke="#cbd3e1"
-              strokeDasharray="3 3"
-            />
-          )}
-          {yMin < 0 && yMax > 0 && (
-            <line
-              x1={padL}
-              x2={padL + plotW}
-              y1={yAt(0)}
-              y2={yAt(0)}
-              stroke="#cbd3e1"
-              strokeDasharray="3 3"
-            />
-          )}
+    <div ref={ref} className="relative w-full select-none">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+        <rect
+          x={padL}
+          y={padT}
+          width={plotW}
+          height={plotH}
+          fill="#f8fafc"
+          stroke="#e2e8f0"
+        />
 
-          {/* OLS Elasticity Fit Line */}
-          <line
-            x1={xAt(xMin)}
-            y1={yAt(lineY1)}
-            x2={xAt(xMax)}
-            y2={yAt(lineY2)}
-            stroke="#f47230"
-            strokeWidth={2.2}
-          />
-
-          {/* Observation Dots */}
-          {points.slice(0, 450).map((pt, idx) => (
-            <circle
-              key={idx}
-              cx={xAt(pt.logPriceRatio)}
-              cy={yAt(pt.logUnitRatio)}
-              r={3.5}
-              fill={pt.discountPct >= 15 ? '#f47230' : '#1b64be'}
-              fillOpacity={0.65}
-              onMouseEnter={() => setHovered(pt)}
-              onMouseLeave={() => setHovered(null)}
-            />
-          ))}
-
-          {/* Axis Labels */}
-          {[-0.4, -0.2, 0, 0.1].map((xv) =>
-            xv >= xMin && xv <= xMax ? (
+        {[0, 0.5, 1].map((t, idx) => {
+          const yv = yMin + t * (yMax - yMin);
+          return (
+            <g key={idx}>
+              <line
+                x1={padL}
+                x2={padL + plotW}
+                y1={yAt(yv)}
+                y2={yAt(yv)}
+                stroke="#edf1f7"
+              />
               <text
-                key={xv}
-                x={xAt(xv)}
-                y={H - 8}
-                textAnchor="middle"
-                fontSize={10.5}
-                fill="#526075"
-              >
-                {xv.toFixed(1)}
-              </text>
-            ) : null
-          )}
-          {[-0.6, 0, 0.6].map((yv) =>
-            yv >= yMin && yv <= yMax ? (
-              <text
-                key={yv}
-                x={padL - 6}
-                y={yAt(yv) + 3.5}
+                x={padL - 8}
+                y={yAt(yv) + 4}
                 textAnchor="end"
-                fontSize={10.5}
-                fill="#526075"
+                fontSize={11}
+                fill="#64748b"
               >
-                {yv.toFixed(1)}
+                {fmtVal(yv)}
               </text>
-            ) : null
-          )}
-        </svg>
+            </g>
+          );
+        })}
 
-        {hovered && (
-          <div className="pointer-events-none absolute top-2 right-3 z-20 rounded-lg border border-border bg-surface/95 px-2.5 py-1.5 text-[11px] shadow-modal tabular-nums">
-            <div className="font-bold text-ink">
-              {hovered.entity} · {hovered.week}
-            </div>
-            <div>Cut: -{hovered.discountPct}%</div>
-            <div>
-              ln(P/P₀): {hovered.logPriceRatio.toFixed(2)} · ln(Q):{' '}
-              {hovered.logUnitRatio.toFixed(2)}
-            </div>
+        <line
+          x1={xAt(xMin)}
+          y1={yAt(ty1)}
+          x2={xAt(xMax)}
+          y2={yAt(ty2)}
+          stroke="#e85d04"
+          strokeWidth={2}
+        />
+
+        {points.slice(0, 400).map((pt, idx) => (
+          <circle
+            key={idx}
+            cx={xAt(pt.x)}
+            cy={yAt(pt.y)}
+            r={4}
+            fill="#1b64be"
+            fillOpacity={0.62}
+            className="cursor-pointer hover:fill-[#e85d04]"
+            onMouseEnter={() => setHovered(pt)}
+            onMouseLeave={() => setHovered(null)}
+          />
+        ))}
+
+        {[0, 0.5, 1].map((t, idx) => {
+          const xv = xMin + t * (xMax - xMin);
+          return (
+            <text
+              key={idx}
+              x={xAt(xv)}
+              y={H - 8}
+              textAnchor="middle"
+              fontSize={11}
+              fill="#64748b"
+            >
+              {fmtVal(xv)}
+            </text>
+          );
+        })}
+      </svg>
+
+      {hovered && (
+        <div className="pointer-events-none absolute top-2 right-3 rounded-xl border border-border bg-surface/95 px-3 py-1.5 text-xs shadow-modal tabular-nums">
+          <div className="font-semibold text-ink">{hovered.label}</div>
+          <div className="text-muted">
+            {xLabel}: <strong className="text-ink">{fmtVal(hovered.x)}</strong> ·{' '}
+            {yLabel}: <strong className="text-ink">{fmtVal(hovered.y)}</strong>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

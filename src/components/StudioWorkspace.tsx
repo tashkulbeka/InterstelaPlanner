@@ -2,19 +2,17 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BookOpen,
   Check,
   Copy,
   Database,
   Download,
-  FolderKanban,
+  GitBranch,
   Layers,
   LayoutGrid,
+  PenSquare,
   Plus,
   RotateCcw,
-  Save,
-  Settings2,
-  Sliders,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import {
@@ -25,30 +23,40 @@ import {
 } from '@/data/hafenHomeDefault';
 import {
   MODEL_CATALOG,
-  analyzeEntityPromotions,
   evaluateEntityForecasts,
   exportForecastCsvString,
 } from '@/lib/analyticsEngine';
 import { buildDefaultDataset } from '@/lib/datasetEngine';
-import { AdminDashboard } from '@/components/AdminDashboard';
+import { AdminDataQualityPage } from '@/components/AdminDataQualityPage';
+import { AdminDatasetsPage } from '@/components/AdminDatasetsPage';
+import { AdminFilterMapPage } from '@/components/AdminFilterMapPage';
 import { DateHorizonControl } from '@/components/DateHorizonControl';
-import { FormulaReferenceModal } from '@/components/FormulaReferenceModal';
 import { MultiCheckboxDropdown } from '@/components/MultiCheckboxDropdown';
-import { ViewConstructorModal } from '@/components/ViewConstructorModal';
+import { ViewBuilderPage } from '@/components/ViewBuilderPage';
 import { WidgetRenderer } from '@/components/WidgetRenderer';
 import type {
   BackendStatePayload,
   CanonicalDataset,
   EntityForecastBundle,
-  EntityPromoSummary,
   FilterDefinition,
   ForecastMethodId,
+  GridSpan,
   PlannerRuntimeSettings,
   SavedView,
-  WidgetConfig,
 } from '@/types/studio';
 
-const LOCAL_CACHE_KEY = 'hh_view_studio_state_v2';
+const LOCAL_CACHE_KEY = 'hh_view_studio_state_v3';
+
+const SPAN_CLASS_MAP: Record<GridSpan, string> = {
+  3: 'col-span-12 sm:col-span-6 lg:col-span-3',
+  4: 'col-span-12 sm:col-span-6 lg:col-span-4',
+  6: 'col-span-12 lg:col-span-6',
+  8: 'col-span-12 lg:col-span-8',
+  9: 'col-span-12 lg:col-span-9',
+  12: 'col-span-12',
+};
+
+type RouteKey = 'view' | 'builder' | 'datasets' | 'filter_map' | 'data_quality';
 
 export function StudioWorkspace() {
   const [settings, setSettings] = useState<PlannerRuntimeSettings>(
@@ -65,29 +73,26 @@ export function StudioWorkspace() {
   const [activeViewId, setActiveViewId] = useState<string>(
     DEFAULT_SAVED_VIEWS[0].id
   );
-  const [activeRoute, setActiveRoute] = useState<'view' | 'admin'>('view');
+  const [route, setRoute] = useState<RouteKey>('view');
+  const [builderDraft, setBuilderDraft] = useState<SavedView | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
-  const [constructorOpen, setConstructorOpen] = useState(false);
-  const [editingView, setEditingView] = useState<SavedView | null>(null);
-  const [formulaOpen, setFormulaOpen] = useState(false);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2400);
+  };
 
-  const [spreadsheetId, setSpreadsheetId] = useState(DEFAULT_SPREADSHEET_ID);
-  const [syncMode, setSyncMode] = useState<string>('local_xlsx_mirror');
-  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
-  const [webhookUrl, setWebhookUrl] = useState<string>('');
-  const [saveToast, setSaveToast] = useState<string | null>(null);
-
-  // Build reactive default dataset whenever imputation/reference-price/promo-threshold changes
+  // Recompute default dataset reactively whenever missing-data cleaning strategy changes
   const defaultDataset = useMemo(
     () =>
       buildDefaultDataset(
-        settings.imputationMethod,
+        settings.missingDataHandling,
         settings.referencePriceRule,
         settings.promoThresholdPct,
         filterDefinitions.filter((f) => f.datasetId === 'hafen-home-default')
       ),
     [
-      settings.imputationMethod,
+      settings.missingDataHandling,
       settings.referencePriceRule,
       settings.promoThresholdPct,
       filterDefinitions,
@@ -104,13 +109,17 @@ export function StudioWorkspace() {
     [views, activeViewId]
   );
 
-  const activeDataset = useMemo(() => {
-    const targetId =
-      activeRoute === 'view' ? activeView?.datasetId : activeDatasetId;
-    return allDatasets.find((d) => d.id === targetId) ?? defaultDataset;
-  }, [activeRoute, activeView?.datasetId, activeDatasetId, allDatasets, defaultDataset]);
+  const currentScopedView = route === 'builder' && builderDraft ? builderDraft : activeView;
 
-  // Hydrate from Backend API + Local Cache on mount
+  const activeDataset = useMemo(() => {
+    const dsId =
+      route === 'view' || route === 'builder'
+        ? currentScopedView?.datasetId
+        : activeDatasetId;
+    return allDatasets.find((d) => d.id === dsId) ?? defaultDataset;
+  }, [route, currentScopedView?.datasetId, activeDatasetId, allDatasets, defaultDataset]);
+
+  // Hydrate v2/v3 state cleanly
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -118,7 +127,7 @@ export function StudioWorkspace() {
         const cachedRaw = localStorage.getItem(LOCAL_CACHE_KEY);
         if (cachedRaw) {
           const cached = JSON.parse(cachedRaw);
-          if (Array.isArray(cached.views) && cached.views.length > 0) {
+          if (Array.isArray(cached.views) && cached.views.length > 0 && cached.views[0]?.widgets?.[0]?.vizType) {
             setViews(cached.views);
             setActiveViewId(cached.views[0].id);
           }
@@ -128,22 +137,19 @@ export function StudioWorkspace() {
           if (cached.plannerSettings) {
             setSettings((prev) => ({ ...prev, ...cached.plannerSettings }));
           }
-          if (cached.webhookUrl) setWebhookUrl(cached.webhookUrl);
+          return;
         }
 
         const resp = await fetch('/api/backend');
         if (resp.ok && !cancelled) {
           const data: BackendStatePayload = await resp.json();
-          setSpreadsheetId(data.spreadsheetId || DEFAULT_SPREADSHEET_ID);
-          setSyncMode(data.syncMode);
-          setLastSyncedAt(data.lastSyncedAt);
-          if (!cachedRaw && data.views?.length > 0) {
+          if (data.views?.length > 0 && data.views[0]?.widgets?.[0]?.vizType) {
             setViews(data.views);
             setActiveViewId(data.views[0].id);
           }
         }
       } catch {
-        // keep defaults
+        // keep clean defaults
       }
     })();
     return () => {
@@ -156,7 +162,7 @@ export function StudioWorkspace() {
       nextViews: SavedView[],
       nextFilters: FilterDefinition[],
       nextSettings: PlannerRuntimeSettings,
-      toastMsg?: string
+      toastMessage?: string
     ) => {
       try {
         localStorage.setItem(
@@ -165,43 +171,33 @@ export function StudioWorkspace() {
             views: nextViews,
             filterDefinitions: nextFilters,
             plannerSettings: nextSettings,
-            webhookUrl,
           })
         );
       } catch {
-        // ignore quota errors
+        // ignore quota
       }
 
       try {
-        const resp = await fetch('/api/backend', {
+        await fetch('/api/backend', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            spreadsheetId,
+            spreadsheetId: DEFAULT_SPREADSHEET_ID,
             views: nextViews,
             filterDefinitions: nextFilters,
             plannerSettings: nextSettings,
-            webhookUrl,
           }),
         });
-        if (resp.ok) {
-          const saved: BackendStatePayload = await resp.json();
-          setSyncMode(saved.syncMode);
-          setLastSyncedAt(saved.lastSyncedAt);
-        }
       } catch {
         // offline fallback preserved in localStorage
       }
 
-      if (toastMsg) {
-        setSaveToast(toastMsg);
-        setTimeout(() => setSaveToast(null), 2400);
-      }
+      if (toastMessage) showToast(toastMessage);
     },
-    [spreadsheetId, webhookUrl]
+    []
   );
 
-  // Evaluate Forecasts & Promotion Audits for all entities in active dataset
+  // Evaluate all 10 Forecasting Models per series
   const forecastBundles = useMemo(() => {
     const map: Record<string, EntityForecastBundle> = {};
     activeDataset.entities.forEach((ent) => {
@@ -210,16 +206,7 @@ export function StudioWorkspace() {
     return map;
   }, [activeDataset, settings]);
 
-  const promoSummaries = useMemo(() => {
-    const map: Record<string, EntityPromoSummary> = {};
-    activeDataset.entities.forEach((ent) => {
-      map[ent.id] = analyzeEntityPromotions(activeDataset, ent.id, settings);
-    });
-    return map;
-  }, [activeDataset, settings]);
-
-  // Filter Entities according to Active View's multi-checkbox selections
-  const activeDatasetFilters = useMemo(
+  const datasetFilters = useMemo(
     () =>
       filterDefinitions.filter(
         (f) => f.datasetId === activeDataset.id && f.enabled
@@ -227,25 +214,13 @@ export function StudioWorkspace() {
     [filterDefinitions, activeDataset.id]
   );
 
-  const attachedFiltersForView = useMemo(() => {
-    if (!activeView) return activeDatasetFilters;
-    return activeDatasetFilters.filter(
-      (f) =>
-        activeView.attachedFilterKeys.includes(f.fieldKey) ||
-        f.role === 'dimension' ||
-        f.role === 'entity'
-    );
-  }, [activeView, activeDatasetFilters]);
-
   const filteredEntities = useMemo(() => {
-    if (!activeView) return activeDataset.entities;
-    const sels = activeView.filterSelections ?? {};
+    if (!currentScopedView) return activeDataset.entities;
+    const sels = currentScopedView.filterSelections ?? {};
 
     const matched = activeDataset.entities.filter((ent) => {
-      for (const f of attachedFiltersForView) {
-        if (f.fieldKey === 'promoStatus' || f.fieldKey === 'seasonEvent') {
-          continue; // week-level filters handled inside WidgetRenderer
-        }
+      for (const f of datasetFilters) {
+        if (f.fieldKey === 'seasonEvent') continue;
         const chosenVals = sels[f.fieldKey];
         if (!chosenVals || chosenVals.length === 0 || chosenVals.length >= f.options.length) {
           continue;
@@ -257,10 +232,13 @@ export function StudioWorkspace() {
             ? ent.product
             : f.fieldKey === 'entity'
             ? ent.id
-            : f.fieldKey === 'demandClass'
-            ? ent.demandClass
             : ent.attributes[f.fieldKey];
+
         if (entVal && !chosenVals.includes(entVal)) {
+          // Also check if header wire mapping matches entity id
+          if (f.sourceHeaders?.includes(ent.id) && chosenVals.includes(ent.id)) {
+            continue;
+          }
           return false;
         }
       }
@@ -268,18 +246,17 @@ export function StudioWorkspace() {
     });
 
     return matched.length > 0 ? matched : activeDataset.entities;
-  }, [activeView, activeDataset.entities, attachedFiltersForView]);
+  }, [currentScopedView, activeDataset.entities, datasetFilters]);
 
-  // Visible Historical Weeks based on View's 1-52W slider & Calendar From/To
   const visibleHistWeeks = useMemo(() => {
     const allW = activeDataset.historicalWeeks;
-    if (!activeView || activeView.useFullHistory) return allW;
+    if (!currentScopedView || currentScopedView.useFullHistory) return allW;
     const byDate = allW.filter(
-      (w) => w >= activeView.dateFrom && w <= activeView.dateTo
+      (w) => w >= currentScopedView.dateFrom && w <= currentScopedView.dateTo
     );
     if (byDate.length > 0) return byDate;
-    return allW.slice(-Math.max(1, activeView.lookbackWeeks));
-  }, [activeDataset.historicalWeeks, activeView]);
+    return allW.slice(-Math.max(1, currentScopedView.lookbackWeeks));
+  }, [activeDataset.historicalWeeks, currentScopedView]);
 
   const updateActiveView = (patch: Partial<SavedView>) => {
     if (!activeView) return;
@@ -292,67 +269,82 @@ export function StudioWorkspace() {
     setViews(nextViews);
   };
 
-  const updateWidgetInActiveView = (idx: number, patch: Partial<WidgetConfig>) => {
-    if (!activeView) return;
-    const nextWidgets = activeView.widgets.map((w, i) =>
-      i === idx ? { ...w, ...patch } : w
-    );
-    updateActiveView({ widgets: nextWidgets });
-  };
+  const openNewViewBuilder = () => {
+    const minW = activeDataset.historicalWeeks[0] ?? '2020-07-06';
+    const maxW =
+      activeDataset.historicalWeeks[activeDataset.historicalWeeks.length - 1] ??
+      '2022-04-04';
+    const start52 =
+      activeDataset.historicalWeeks[
+        Math.max(0, activeDataset.historicalWeeks.length - 52)
+      ] ?? minW;
 
-  const moveWidgetInActiveView = (idx: number, dir: -1 | 1) => {
-    if (!activeView) return;
-    const target = idx + dir;
-    if (target < 0 || target >= activeView.widgets.length) return;
-    const copy = [...activeView.widgets];
-    const tmp = copy[idx];
-    copy[idx] = copy[target];
-    copy[target] = tmp;
-    updateActiveView({ widgets: copy });
-  };
-
-  const deleteWidgetInActiveView = (idx: number) => {
-    if (!activeView || activeView.widgets.length <= 1) return;
-    updateActiveView({
-      widgets: activeView.widgets.filter((_, i) => i !== idx),
-    });
-  };
-
-  const handleSaveConstructedView = (savedView: SavedView) => {
-    const exists = views.some((v) => v.id === savedView.id);
-    const nextViews = exists
-      ? views.map((v) => (v.id === savedView.id ? savedView : v))
-      : [...views, savedView];
-    setViews(nextViews);
-    setActiveViewId(savedView.id);
-    setActiveRoute('view');
-    setConstructorOpen(false);
-    setEditingView(null);
-    persistBackend(nextViews, filterDefinitions, settings, `Saved "${savedView.name}"`);
-  };
-
-  const duplicateView = (v: SavedView) => {
-    const copy: SavedView = {
-      ...v,
+    const fresh: SavedView = {
       id: `view-${Date.now().toString(36)}`,
-      name: `${v.name} (Copy)`,
+      name: `Custom View ${views.length + 1}`,
+      category: 'Custom',
+      datasetId: activeDataset.id,
+      attachedFilterKeys: ['date_range', 'forecast_models', ...datasetFilters.slice(0, 2).map((f) => f.fieldKey)],
+      filterSelections: {},
+      selectedModels: ['arimax', 'ensemble', 'holt_winters'],
+      horizonWeeks: 13,
+      lookbackWeeks: 52,
+      useFullHistory: false,
+      dateFrom: start52,
+      dateTo: maxW,
+      futureDateTo: activeDataset.extended52Weeks[12] ?? '2022-07-04',
+      widgets: [
+        {
+          id: `w-${Date.now().toString(36)}-1`,
+          title: 'Demand & Forecast Overview',
+          vizType: 'line',
+          span: 8,
+          height: 320,
+          xAxis: 'week',
+          yMetric: 'units',
+          aggregation: 'sum',
+          includeForecast: true,
+          showConfidence: true,
+          showBaseline: false,
+        },
+        {
+          id: `w-${Date.now().toString(36)}-2`,
+          title: 'Volume by Product',
+          vizType: 'pie',
+          span: 4,
+          height: 320,
+          xAxis: 'product',
+          yMetric: 'units',
+          aggregation: 'sum',
+          includeForecast: false,
+          showConfidence: false,
+          showBaseline: false,
+        },
+      ],
       updatedAt: new Date().toISOString(),
     };
-    const nextViews = [...views, copy];
-    setViews(nextViews);
-    setActiveViewId(copy.id);
-    persistBackend(nextViews, filterDefinitions, settings, 'Duplicated view');
+    setBuilderDraft(fresh);
+    setRoute('builder');
   };
 
-  const deleteView = (id: string) => {
-    if (views.length <= 1) return;
-    const nextViews = views.filter((v) => v.id !== id);
-    setViews(nextViews);
-    if (activeViewId === id) setActiveViewId(nextViews[0].id);
-    persistBackend(nextViews, filterDefinitions, settings, 'Deleted view');
+  const openEditViewBuilder = (target: SavedView) => {
+    setBuilderDraft(JSON.parse(JSON.stringify(target)));
+    setRoute('builder');
   };
 
-  const handleDownloadForecastCsv = () => {
+  const handleSaveBuilderView = (finalView: SavedView) => {
+    const exists = views.some((v) => v.id === finalView.id);
+    const nextViews = exists
+      ? views.map((v) => (v.id === finalView.id ? finalView : v))
+      : [...views, finalView];
+    setViews(nextViews);
+    setActiveViewId(finalView.id);
+    setBuilderDraft(null);
+    setRoute('view');
+    persistBackend(nextViews, filterDefinitions, settings, `Saved "${finalView.name}"`);
+  };
+
+  const handleDownloadCsv = () => {
     const horizon = activeView?.horizonWeeks ?? 13;
     const csv = exportForecastCsvString(
       activeDataset,
@@ -367,246 +359,219 @@ export function StudioWorkspace() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `demand_forecast_${horizon}w.csv`;
+    a.download = `forecast_${horizon}w.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const groupedRegions = useMemo(() => {
-    const m = new Map<string, typeof activeDataset.entities>();
-    activeDataset.entities.forEach((e) => {
-      const list = m.get(e.region) ?? [];
-      list.push(e);
-      m.set(e.region, list);
-    });
-    return Array.from(m.entries());
-  }, [activeDataset.entities]);
-
-  const hasActiveFilterSubset = useMemo(() => {
-    if (!activeView) return false;
-    return Object.values(activeView.filterSelections ?? {}).some(
-      (arr) => Array.isArray(arr) && arr.length > 0
+  // Dedicated Full-Screen View Builder Route (Req #7)
+  if (route === 'builder' && builderDraft) {
+    return (
+      <ViewBuilderPage
+        draftView={builderDraft}
+        dataset={activeDataset}
+        filteredEntities={filteredEntities}
+        visibleHistWeeks={visibleHistWeeks}
+        filterDefinitions={filterDefinitions}
+        forecastBundles={forecastBundles}
+        settings={settings}
+        onChangeDraft={setBuilderDraft}
+        onUpdateSettings={(patch) =>
+          setSettings((prev) => ({ ...prev, ...patch }))
+        }
+        onSaveAndExit={handleSaveBuilderView}
+        onCancel={() => {
+          setBuilderDraft(null);
+          setRoute('view');
+        }}
+      />
     );
-  }, [activeView]);
+  }
+
+  const hasFilterSubset = Object.values(activeView?.filterSelections ?? {}).some(
+    (arr) => Array.isArray(arr) && arr.length > 0
+  );
 
   return (
     <div className="min-h-screen flex bg-canvas text-ink">
-      {/* Left Sidebar (Hafen & Home Streamlit Light × EasyPost Navigation) */}
+      {/* Calm, Spacious Left Sidebar */}
       <aside className="w-64 shrink-0 border-r border-border bg-surface flex flex-col justify-between select-none">
-        <div className="p-4 space-y-5 overflow-y-auto">
-          {/* Brand Header */}
-          <div className="flex items-center gap-2.5 px-1">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-white shadow-panel">
-              <Layers className="w-4 h-4" strokeWidth={2} />
+        <div className="p-5 space-y-6 overflow-y-auto">
+          {/* Brand */}
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white shadow-panel">
+              <Layers className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-ink leading-tight truncate">
+              <div className="text-sm font-bold text-ink truncate">
                 Hafen & Home
               </div>
-              <div className="text-[11px] font-medium text-muted truncate">
-                SC Analytics View Studio
-              </div>
+              <div className="text-xs text-muted truncate">Analytics Studio</div>
             </div>
           </div>
 
-          {/* Primary Create View Button -> Opens Pop-up Constructor */}
+          {/* Primary Create View Action -> Dedicated View Builder Page */}
           <button
             type="button"
-            onClick={() => {
-              setEditingView(null);
-              setConstructorOpen(true);
-            }}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent-hover shadow-panel transition-colors"
+            onClick={openNewViewBuilder}
+            className="ui-btn ui-btn-primary w-full py-2.5"
           >
-            <Plus className="w-4 h-4" strokeWidth={2} />
-            Create View
+            <Plus className="w-4 h-4" />
+            Build a View
           </button>
 
-          {/* Saved Views List */}
-          <div>
-            <div className="flex items-center justify-between px-1.5 mb-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                Saved Views ({views.length})
-              </span>
+          {/* Saved Views */}
+          <div className="space-y-1.5">
+            <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Dashboards & Views
             </div>
-            <div className="space-y-1">
-              {views.map((v) => {
-                const isActive = activeRoute === 'view' && v.id === activeView?.id;
-                return (
+            {views.map((v) => {
+              const active = route === 'view' && v.id === activeView?.id;
+              return (
+                <div
+                  key={v.id}
+                  onClick={() => {
+                    setActiveViewId(v.id);
+                    setRoute('view');
+                  }}
+                  className={`group flex items-center justify-between rounded-xl px-3 py-2 text-[13px] cursor-pointer transition-all ${
+                    active
+                      ? 'bg-accent-soft text-accent font-semibold'
+                      : 'text-ink hover:bg-subtle font-medium'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <LayoutGrid
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-accent' : 'text-muted'
+                      }`}
+                    />
+                    <span className="truncate">{v.name}</span>
+                  </div>
+
                   <div
-                    key={v.id}
-                    className={`group flex items-center justify-between rounded-md px-2.5 py-2 text-xs transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-accent-soft text-accent font-semibold'
-                        : 'text-ink hover:bg-subtle font-medium'
-                    }`}
-                    onClick={() => {
-                      setActiveViewId(v.id);
-                      setActiveRoute('view');
-                    }}
+                    className="hidden group-hover:flex items-center gap-1 shrink-0 ml-1"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <LayoutGrid
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isActive ? 'text-accent' : 'text-muted'
-                        }`}
-                        strokeWidth={1.8}
-                      />
-                      <span className="truncate">{v.name}</span>
-                    </div>
-                    <div
-                      className="hidden group-hover:flex items-center gap-1 shrink-0 ml-1"
-                      onClick={(e) => e.stopPropagation()}
+                    <button
+                      type="button"
+                      onClick={() => openEditViewBuilder(v)}
+                      className="rounded p-1 text-muted hover:text-ink"
+                      title="Edit in View Builder"
                     >
+                      <PenSquare className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dup: SavedView = {
+                          ...JSON.parse(JSON.stringify(v)),
+                          id: `view-${Date.now().toString(36)}`,
+                          name: `${v.name} (Copy)`,
+                        };
+                        const next = [...views, dup];
+                        setViews(next);
+                        setActiveViewId(dup.id);
+                        persistBackend(next, filterDefinitions, settings, 'Duplicated view');
+                      }}
+                      className="rounded p-1 text-muted hover:text-ink"
+                      title="Duplicate"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    {views.length > 1 && (
                       <button
                         type="button"
                         onClick={() => {
-                          setEditingView(v);
-                          setConstructorOpen(true);
+                          const next = views.filter((x) => x.id !== v.id);
+                          setViews(next);
+                          if (activeViewId === v.id) setActiveViewId(next[0].id);
+                          persistBackend(next, filterDefinitions, settings, 'Deleted view');
                         }}
-                        className="p-0.5 text-muted hover:text-ink"
-                        title="Edit view in Constructor"
+                        className="rounded p-1 text-muted hover:text-semantic-danger"
+                        title="Delete"
                       >
-                        <Settings2 className="w-3 h-3" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => duplicateView(v)}
-                        className="p-0.5 text-muted hover:text-ink"
-                        title="Duplicate view"
-                      >
-                        <Copy className="w-3 h-3" />
-                      </button>
-                      {views.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => deleteView(v.id)}
-                          className="p-0.5 text-muted hover:text-semantic-danger"
-                          title="Delete view"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Administration & Reference */}
-          <div>
-            <div className="px-1.5 mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
-              Administration
-            </div>
-            <div className="space-y-1">
-              <button
-                type="button"
-                onClick={() => setActiveRoute('admin')}
-                className={`w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-xs transition-colors ${
-                  activeRoute === 'admin'
-                    ? 'bg-accent-soft text-accent font-semibold'
-                    : 'text-ink hover:bg-subtle font-medium'
-                }`}
-              >
-                <Database
-                  className={`w-3.5 h-3.5 ${
-                    activeRoute === 'admin' ? 'text-accent' : 'text-muted'
-                  }`}
-                  strokeWidth={1.8}
-                />
-                <span>Admin · Datasets & Filters</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFormulaOpen(true)}
-                className="w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium text-ink hover:bg-subtle transition-colors"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-muted" strokeWidth={1.8} />
-                <span>Methods & Formulas</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Locations & Entities Accuracy Quick-Scope Tree */}
-          <div className="border-t border-border pt-3.5">
-            <div className="flex items-center justify-between px-1.5 mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                Entities · Accuracy
-              </span>
-              {hasActiveFilterSubset && activeRoute === 'view' && (
-                <button
-                  type="button"
-                  onClick={() => updateActiveView({ filterSelections: {} })}
-                  className="text-[10px] font-semibold text-accent hover:underline"
-                >
-                  All
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-              {groupedRegions.map(([region, ents]) => (
-                <div key={region}>
-                  <div className="px-1.5 text-[11px] font-semibold text-ink mb-1">
-                    {region}
-                  </div>
-                  <div className="space-y-0.5">
-                    {ents.map((ent) => {
-                      const b = forecastBundles[ent.id];
-                      const chosen =
-                        settings.selectedModelByEntity[ent.id] ??
-                        b?.recommendedMethodId ??
-                        'arimax';
-                      const acc = Math.round(
-                        b?.models[chosen]?.accuracyPct ?? 0
-                      );
-                      const isFocused =
-                        activeRoute === 'view' &&
-                        filteredEntities.length === 1 &&
-                        filteredEntities[0].id === ent.id;
-                      return (
-                        <button
-                          key={ent.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveRoute('view');
-                            updateActiveView({
-                              filterSelections: {
-                                entity: [ent.id],
-                              },
-                            });
-                          }}
-                          className={`w-full flex items-center justify-between rounded px-2 py-1 text-xs transition-colors ${
-                            isFocused
-                              ? 'bg-accent-soft text-accent font-semibold'
-                              : 'text-muted hover:bg-subtle hover:text-ink'
-                          }`}
-                        >
-                          <span className="truncate">{ent.product}</span>
-                          <span className="font-mono text-[11px] tabular-nums">
-                            {acc}%
-                          </span>
-                        </button>
-                      );
-                    })}
+                    )}
                   </div>
                 </div>
-              ))}
+              );
+            })}
+          </div>
+
+          {/* Admin Navigation (3 Calm, Dedicated Tabs) */}
+          <div className="space-y-1.5 pt-2 border-t border-border">
+            <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Admin & Data
             </div>
+
+            <button
+              type="button"
+              onClick={() => setRoute('datasets')}
+              className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] cursor-pointer transition-all ${
+                route === 'datasets'
+                  ? 'bg-accent-soft text-accent font-semibold'
+                  : 'text-ink hover:bg-subtle font-medium'
+              }`}
+            >
+              <Database
+                className={`w-4 h-4 ${
+                  route === 'datasets' ? 'text-accent' : 'text-muted'
+                }`}
+              />
+              <span>Datasets & Sync</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRoute('filter_map')}
+              className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] cursor-pointer transition-all ${
+                route === 'filter_map'
+                  ? 'bg-accent-soft text-accent font-semibold'
+                  : 'text-ink hover:bg-subtle font-medium'
+              }`}
+            >
+              <GitBranch
+                className={`w-4 h-4 ${
+                  route === 'filter_map' ? 'text-accent' : 'text-muted'
+                }`}
+              />
+              <span>Filter Map</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRoute('data_quality')}
+              className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-[13px] cursor-pointer transition-all ${
+                route === 'data_quality'
+                  ? 'bg-accent-soft text-accent font-semibold'
+                  : 'text-ink hover:bg-subtle font-medium'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <ShieldCheck
+                  className={`w-4 h-4 ${
+                    route === 'data_quality' ? 'text-accent' : 'text-muted'
+                  }`}
+                />
+                <span>Data Quality</span>
+              </span>
+              {activeDataset.totalEmptyCells > 0 && (
+                <span className="rounded-full bg-semantic-warn-bg px-2 py-0.5 text-[11px] font-semibold text-semantic-warn tabular-nums">
+                  {activeDataset.totalEmptyCells}
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
-        {/* Active Dataset Footer Box (Streamlit Workspace Box Style) */}
-        <div className="border-t border-border bg-subtle/60 p-3.5 text-xs space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">
-            <FolderKanban className="w-3 h-3" />
-            Active Dataset
-          </div>
-          <div className="font-bold text-ink truncate">{activeDataset.name}</div>
-          <div className="text-[11px] text-muted tabular-nums">
-            {activeDataset.historicalWeeks.length} weeks ·{' '}
+        {/* Clean Dataset Status Footer */}
+        <div className="border-t border-border bg-subtle/60 p-4 text-xs space-y-1">
+          <div className="text-[11px] font-medium text-muted">Active Dataset</div>
+          <div className="font-semibold text-ink truncate">{activeDataset.name}</div>
+          <div className="text-muted tabular-nums">
+            {activeDataset.historicalWeeks.length} periods ·{' '}
             {activeDataset.entities.length} series
           </div>
         </div>
@@ -614,50 +579,30 @@ export function StudioWorkspace() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {activeRoute === 'admin' ? (
-          <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto">
-            <AdminDashboard
+        {route === 'datasets' && (
+          <main className="flex-1 p-8">
+            <AdminDatasetsPage
               activeDataset={activeDataset}
               datasets={allDatasets}
-              filterDefinitions={filterDefinitions}
               settings={settings}
-              spreadsheetId={spreadsheetId}
-              syncMode={syncMode}
-              lastSyncedAt={lastSyncedAt}
-              webhookUrl={webhookUrl}
-              onChangeWebhookUrl={setWebhookUrl}
-              onSelectDataset={(id) => setActiveDatasetId(id)}
+              onSelectDataset={setActiveDatasetId}
               onRegisterDataset={(newDs) => {
                 setCustomDatasets((prev) => [
                   newDs,
                   ...prev.filter((d) => d.id !== newDs.id),
                 ]);
                 setActiveDatasetId(newDs.id);
-                const mergedFilters = [
+                const nextFilters = [
                   ...filterDefinitions.filter((f) => f.datasetId !== newDs.id),
                   ...newDs.filterDefinitions,
                 ];
-                setFilterDefinitions(mergedFilters);
-                persistBackend(
-                  views,
-                  mergedFilters,
-                  settings,
-                  `Loaded "${newDs.name}" & registered ${newDs.filterDefinitions.length} filters`
-                );
-              }}
-              onUpdateFilters={(nextFilters) => {
                 setFilterDefinitions(nextFilters);
-                persistBackend(views, nextFilters, settings, 'Updated filter schema');
+                persistBackend(views, nextFilters, settings, `Loaded "${newDs.name}"`);
               }}
-              onSyncBackendNow={async () => {
-                await persistBackend(
-                  views,
-                  filterDefinitions,
-                  settings,
-                  'Synced to Google Sheets / Excel backend'
-                );
-              }}
-              onImportBackendXlsx={async (file) => {
+              onSync={() =>
+                persistBackend(views, filterDefinitions, settings, 'Synced successfully')
+              }
+              onImportConfiguration={async (file) => {
                 const buf = await file.arrayBuffer();
                 const resp = await fetch('/api/backend/xlsx', {
                   method: 'POST',
@@ -672,78 +617,87 @@ export function StudioWorkspace() {
                   if (data.filterDefinitions?.length > 0) {
                     setFilterDefinitions(data.filterDefinitions);
                   }
-                  setSaveToast('Restored views & filters from .xlsx');
-                  setTimeout(() => setSaveToast(null), 2500);
+                  showToast('Imported configuration');
                 }
               }}
             />
           </main>
-        ) : (
+        )}
+
+        {route === 'filter_map' && (
+          <main className="flex-1 p-8">
+            <AdminFilterMapPage
+              dataset={activeDataset}
+              filterDefinitions={filterDefinitions}
+              onUpdateFilters={(next) => {
+                setFilterDefinitions(next);
+                persistBackend(views, next, settings);
+              }}
+            />
+          </main>
+        )}
+
+        {route === 'data_quality' && (
+          <main className="flex-1 p-8">
+            <AdminDataQualityPage
+              dataset={activeDataset}
+              missingDataHandling={settings.missingDataHandling}
+              onChangeHandling={(method) => {
+                const nextS = { ...settings, missingDataHandling: method };
+                setSettings(nextS);
+                persistBackend(
+                  views,
+                  filterDefinitions,
+                  nextS,
+                  `Applied ${method.replace(/_/g, ' ')}`
+                );
+              }}
+            />
+          </main>
+        )}
+
+        {route === 'view' && activeView && (
           <>
-            {/* Top Sticky View Header + Multi-Checkbox Filter Bar */}
+            {/* Spacious, Readable Top Bar */}
             <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-sm">
-              <div className="max-w-[1460px] mx-auto px-6 py-3 space-y-2.5">
-                {/* Row 1: View Title & Operational Actions */}
+              <div className="max-w-[1440px] mx-auto px-7 py-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <h1 className="text-lg font-bold text-ink tracking-tight">
-                      {activeView?.name ?? 'Planning View'}
+                  <div className="flex items-center gap-3">
+                    <h1 className="text-xl font-semibold text-ink tracking-tight">
+                      {activeView.name}
                     </h1>
-                    <span className="rounded-full bg-subtle border border-border px-2.5 py-0.5 text-[11px] font-semibold text-muted">
-                      {activeView?.category ?? 'View'}
-                    </span>
-                    {saveToast && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-semantic-success-bg px-2.5 py-0.5 text-[11px] font-semibold text-semantic-success">
-                        <Check className="w-3 h-3" strokeWidth={2.2} />
-                        {saveToast}
+                    {toast && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-semantic-success-bg px-3 py-0.5 text-xs font-medium text-semantic-success">
+                        <Check className="w-3.5 h-3.5" />
+                        {toast}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingView(activeView ?? null);
-                        setConstructorOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-border-strong hover:bg-subtle"
+                      onClick={() => openEditViewBuilder(activeView)}
+                      className="ui-btn ui-btn-secondary"
                     >
-                      <Sliders className="w-3.5 h-3.5 text-accent" strokeWidth={1.8} />
-                      Customize View
+                      <PenSquare className="w-3.5 h-3.5 text-accent" />
+                      Edit Layout & Charts
                     </button>
 
                     <button
                       type="button"
-                      onClick={() =>
-                        persistBackend(
-                          views,
-                          filterDefinitions,
-                          settings,
-                          'Saved view configuration'
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-border-strong hover:bg-subtle"
+                      onClick={handleDownloadCsv}
+                      className="ui-btn ui-btn-primary"
                     >
-                      <Save className="w-3.5 h-3.5 text-muted" strokeWidth={1.8} />
-                      Save View
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleDownloadForecastCsv}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-accent bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent hover:text-white transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5" strokeWidth={1.8} />
-                      Export {activeView?.horizonWeeks ?? 13}W CSV
+                      <Download className="w-3.5 h-3.5" />
+                      Export {activeView.horizonWeeks}W CSV
                     </button>
                   </div>
                 </div>
 
-                {/* Row 2: 1-52W Slider + Calendar Date Picker + Multi-Checkboxes for Models & All Filters */}
-                {activeView && (
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {/* 1-52W Slider + Calendar Date Choosing Control */}
+                {/* Clean Attached Filters Row */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {activeView.attachedFilterKeys.includes('date_range') && (
                     <DateHorizonControl
                       historicalWeeks={activeDataset.historicalWeeks}
                       extended52Weeks={activeDataset.extended52Weeks}
@@ -752,13 +706,14 @@ export function StudioWorkspace() {
                       useFullHistory={activeView.useFullHistory}
                       dateFrom={activeView.dateFrom}
                       dateTo={activeView.dateTo}
-                      onChange={(patch) => updateActiveView(patch)}
+                      onChange={(p) => updateActiveView(p)}
                     />
+                  )}
 
-                    {/* Multi-Checkbox for Forecasting Models */}
+                  {activeView.attachedFilterKeys.includes('forecast_models') && (
                     <MultiCheckboxDropdown
                       label="Models"
-                      placeholderAll="All 5 Models"
+                      placeholderAll={`All (${MODEL_CATALOG.length})`}
                       options={MODEL_CATALOG.map((m) => ({
                         value: m.id,
                         label: m.shortLabel,
@@ -771,126 +726,77 @@ export function StudioWorkspace() {
                         })
                       }
                     />
+                  )}
 
-                    {/* Multi-Checkboxes for Every Attached Admin-Defined Filter */}
-                    {attachedFiltersForView.map((flt) => {
-                      const sel = activeView.filterSelections[flt.fieldKey] ?? [];
-                      return (
-                        <MultiCheckboxDropdown
-                          key={flt.id}
-                          label={flt.label}
-                          placeholderAll={`All (${flt.options.length})`}
-                          options={flt.options.map((o) => ({ value: o, label: o }))}
-                          selected={sel}
-                          onChange={(nextVals) => {
-                            const isAll = nextVals.length === flt.options.length;
-                            updateActiveView({
-                              filterSelections: {
-                                ...activeView.filterSelections,
-                                [flt.fieldKey]: isAll ? [] : nextVals,
-                              },
-                            });
-                          }}
-                        />
-                      );
-                    })}
+                  {datasetFilters
+                    .filter((f) =>
+                      activeView.attachedFilterKeys.includes(f.fieldKey)
+                    )
+                    .map((flt) => (
+                      <MultiCheckboxDropdown
+                        key={flt.id}
+                        label={flt.label}
+                        placeholderAll={`All (${flt.options.length})`}
+                        options={flt.options.map((o) => ({
+                          value: o,
+                          label: o,
+                        }))}
+                        selected={activeView.filterSelections[flt.fieldKey] ?? []}
+                        onChange={(nextVals) => {
+                          const isAll = nextVals.length === flt.options.length;
+                          updateActiveView({
+                            filterSelections: {
+                              ...activeView.filterSelections,
+                              [flt.fieldKey]: isAll ? [] : nextVals,
+                            },
+                          });
+                        }}
+                      />
+                    ))}
 
-                    {hasActiveFilterSubset && (
-                      <button
-                        type="button"
-                        onClick={() => updateActiveView({ filterSelections: {} })}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-muted hover:text-ink"
-                      >
-                        <RotateCcw className="w-3 h-3" strokeWidth={1.8} />
-                        Reset
-                      </button>
-                    )}
-                  </div>
-                )}
+                  {hasFilterSubset && (
+                    <button
+                      type="button"
+                      onClick={() => updateActiveView({ filterSelections: {} })}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted hover:text-ink cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
             </header>
 
-            {/* View Widget Grid Canvas */}
-            <main className="flex-1 max-w-[1460px] w-full mx-auto p-6">
-              {activeView && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  {activeView.widgets.map((w, idx) => {
-                    const spanClass =
-                      w.span === 4
-                        ? 'lg:col-span-4 col-span-1'
-                        : w.span === 5
-                        ? 'lg:col-span-5 col-span-1'
-                        : w.span === 6
-                        ? 'lg:col-span-6 col-span-1'
-                        : w.span === 7
-                        ? 'lg:col-span-7 col-span-1'
-                        : w.span === 8
-                        ? 'lg:col-span-8 col-span-1'
-                        : 'lg:col-span-12 col-span-1';
-                    return (
-                    <div
-                      key={w.id}
-                      className={spanClass}
-                    >
-                      <WidgetRenderer
-                        widget={w}
-                        dataset={activeDataset}
-                        filteredEntities={filteredEntities}
-                        visibleHistWeeks={visibleHistWeeks}
-                        horizonWeeks={activeView.horizonWeeks}
-                        selectedModels={activeView.selectedModels}
-                        forecastBundles={forecastBundles}
-                        promoSummaries={promoSummaries}
-                        settings={settings}
-                        promoFilterValues={
-                          activeView.filterSelections['promoStatus'] ?? []
-                        }
-                        seasonFilterValues={
-                          activeView.filterSelections['seasonEvent'] ?? []
-                        }
-                        onUpdateWidget={(patch) =>
-                          updateWidgetInActiveView(idx, patch)
-                        }
-                        onMoveWidget={(dir) => moveWidgetInActiveView(idx, dir)}
-                        onDeleteWidget={() => deleteWidgetInActiveView(idx)}
-                        onUpdateSettings={(patch) => {
-                          const nextS = { ...settings, ...patch };
-                          setSettings(nextS);
-                        }}
-                        onExportCsv={handleDownloadForecastCsv}
-                      />
-                    </div>
-                    );
-                  })}
-                </div>
-              )}
+            {/* View Dashboard Grid */}
+            <main className="flex-1 max-w-[1440px] w-full mx-auto p-7">
+              <div className="grid grid-cols-12 gap-5">
+                {activeView.widgets.map((w) => (
+                  <div key={w.id} className={SPAN_CLASS_MAP[w.span]}>
+                    <WidgetRenderer
+                      widget={w}
+                      dataset={activeDataset}
+                      filteredEntities={filteredEntities}
+                      visibleHistWeeks={visibleHistWeeks}
+                      horizonWeeks={activeView.horizonWeeks}
+                      selectedModels={activeView.selectedModels}
+                      forecastBundles={forecastBundles}
+                      settings={settings}
+                      seasonFilterValues={
+                        activeView.filterSelections['seasonEvent'] ?? []
+                      }
+                      onUpdateSettings={(patch) => {
+                        const nextS = { ...settings, ...patch };
+                        setSettings(nextS);
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
             </main>
           </>
         )}
       </div>
-
-      {/* Pop-up View Constructor Modal */}
-      {constructorOpen && (
-        <ViewConstructorModal
-          key={editingView?.id ?? 'new-view'}
-          open={constructorOpen}
-          initialView={editingView}
-          datasets={allDatasets}
-          activeDataset={activeDataset}
-          filterDefinitions={filterDefinitions}
-          onClose={() => {
-            setConstructorOpen(false);
-            setEditingView(null);
-          }}
-          onSaveView={handleSaveConstructedView}
-        />
-      )}
-
-      {/* Formula & Model Reference Modal */}
-      <FormulaReferenceModal
-        open={formulaOpen}
-        onClose={() => setFormulaOpen(false)}
-      />
     </div>
   );
 }

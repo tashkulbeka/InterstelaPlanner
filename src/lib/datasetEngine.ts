@@ -7,11 +7,11 @@ import {
 import type {
   CanonicalDataset,
   CanonicalEntity,
-  ExceptionRecord,
+  EmptyCellMapRow,
   ExtractedHeaderInfo,
   FilterDefinition,
   HeaderRole,
-  ImputationMethod,
+  MissingDataHandling,
   ReferencePriceRule,
   WeeklyObservation,
 } from '@/types/studio';
@@ -39,8 +39,9 @@ export function quantile(values: number[], q: number): number {
 
 export function normalizeIsoDate(raw: unknown): string | null {
   if (raw === null || raw === undefined || raw === '') return null;
-  if (typeof raw === 'number' && raw > 25000 && raw < 80000) {
-    const parsed = XLSX.SSF.parse_date_code(raw);
+  const asNum = typeof raw === 'number' ? raw : Number(raw);
+  if (Number.isFinite(asNum) && asNum > 25000 && asNum < 80000 && /^\d+(\.\d+)?$/.test(String(raw).trim())) {
+    const parsed = XLSX.SSF.parse_date_code(asNum);
     if (parsed) {
       const y = String(parsed.y).padStart(4, '0');
       const m = String(parsed.m).padStart(2, '0');
@@ -58,7 +59,10 @@ export function normalizeIsoDate(raw: unknown): string | null {
   }
   const ts = Date.parse(str);
   if (!Number.isNaN(ts)) {
-    return new Date(ts).toISOString().slice(0, 10);
+    const dt = new Date(ts);
+    if (dt.getUTCFullYear() >= 1990 && dt.getUTCFullYear() <= 2100) {
+      return dt.toISOString().slice(0, 10);
+    }
   }
   return null;
 }
@@ -115,206 +119,97 @@ function parseCsvText(csv: string): Record<string, string>[] {
   return XLSX.utils.sheet_to_json<Record<string, string>>(sheet, { defval: '' });
 }
 
-export function imputePrices(
-  rawPrices: (number | null)[],
-  rawSales: (number | null)[],
-  method: ImputationMethod
-): { imputed: (number | null)[]; flags: boolean[] } {
-  const n = rawPrices.length;
-  const imputed = [...rawPrices];
-  const flags = new Array<boolean>(n).fill(false);
+/**
+ * Cleans a numeric array containing null (empty) cells according to user's selected technique.
+ */
+export function cleanNumericSeries(
+  raw: (number | null)[],
+  method: MissingDataHandling,
+  fallbackDefault = 0
+): number[] {
+  const n = raw.length;
+  const valid = raw.filter((v): v is number => v !== null && Number.isFinite(v));
+  const med = valid.length > 0 ? median(valid) : fallbackDefault;
 
-  let firstActive = rawSales.findIndex((s, i) => (s ?? 0) > 0 || rawPrices[i] !== null);
-  if (firstActive < 0) firstActive = 0;
+  if (method === 'zero') {
+    return raw.map((v) => (v !== null && Number.isFinite(v) ? v : 0));
+  }
 
-  const validVals = rawPrices
-    .slice(firstActive)
-    .filter((p): p is number => p !== null && Number.isFinite(p) && p > 0);
-  const medVal = median(validVals) || 25;
+  if (method === 'median') {
+    return raw.map((v) => (v !== null && Number.isFinite(v) ? v : med));
+  }
 
-  for (let i = firstActive; i < n; i++) {
-    if (imputed[i] !== null && (imputed[i] ?? 0) > 0) continue;
-    flags[i] = true;
+  const out = raw.map((v) => (v !== null && Number.isFinite(v) ? v : null));
 
-    if (method === 'median') {
-      imputed[i] = medVal;
-      continue;
-    }
+  if (method === 'moving_average') {
+    return out.map((v, idx) => {
+      if (v !== null) return v;
+      const neighbors: number[] = [];
+      for (let d = -3; d <= 3; d++) {
+        if (d === 0) continue;
+        const nv = out[idx + d];
+        if (nv !== null && nv !== undefined) neighbors.push(nv);
+      }
+      if (neighbors.length > 0) {
+        return neighbors.reduce((a, b) => a + b, 0) / neighbors.length;
+      }
+      return med;
+    });
+  }
+
+  return out.map((v, idx) => {
+    if (v !== null) return v;
 
     let prevIdx = -1;
-    for (let j = i - 1; j >= firstActive; j--) {
-      if (rawPrices[j] !== null && (rawPrices[j] ?? 0) > 0) {
+    for (let j = idx - 1; j >= 0; j--) {
+      if (out[j] !== null) {
         prevIdx = j;
         break;
       }
     }
-
     let nextIdx = -1;
-    for (let j = i + 1; j < n; j++) {
-      if (rawPrices[j] !== null && (rawPrices[j] ?? 0) > 0) {
+    for (let j = idx + 1; j < n; j++) {
+      if (out[j] !== null) {
         nextIdx = j;
         break;
       }
     }
 
     if (method === 'locf') {
-      if (prevIdx >= 0) imputed[i] = rawPrices[prevIdx];
-      else if (nextIdx >= 0) imputed[i] = rawPrices[nextIdx];
-      else imputed[i] = medVal;
-    } else {
-      if (prevIdx >= 0 && nextIdx >= 0) {
-        const p0 = rawPrices[prevIdx]!;
-        const p1 = rawPrices[nextIdx]!;
-        const ratio = (i - prevIdx) / (nextIdx - prevIdx);
-        imputed[i] = p0 + ratio * (p1 - p0);
-      } else if (prevIdx >= 0) {
-        imputed[i] = rawPrices[prevIdx];
-      } else if (nextIdx >= 0) {
-        imputed[i] = rawPrices[nextIdx];
-      } else {
-        imputed[i] = medVal;
-      }
+      if (prevIdx >= 0) return out[prevIdx]!;
+      if (nextIdx >= 0) return out[nextIdx]!;
+      return med;
     }
-  }
 
-  return { imputed, flags };
+    // Default: Linear interpolation
+    if (prevIdx >= 0 && nextIdx >= 0) {
+      const y0 = out[prevIdx]!;
+      const y1 = out[nextIdx]!;
+      const t = (idx - prevIdx) / (nextIdx - prevIdx);
+      return y0 + t * (y1 - y0);
+    }
+    if (prevIdx >= 0) return out[prevIdx]!;
+    if (nextIdx >= 0) return out[nextIdx]!;
+    return med;
+  });
 }
 
 export function computeReferencePrices(
-  prices: (number | null)[],
+  prices: number[],
   rule: ReferencePriceRule
 ): number[] {
-  const valid = prices.filter((p): p is number => p !== null && p > 0);
+  const valid = prices.filter((p) => p > 0);
   const fallback = median(valid) || 25;
-
   if (rule === 'full_history_median') {
-    const qVal = median(valid) || fallback;
-    return prices.map(() => qVal);
+    return prices.map(() => fallback);
   }
-
   return prices.map((_, idx) => {
     const start = Math.max(0, idx - 6);
     const end = Math.min(prices.length, idx + 7);
-    const windowVals = prices
-      .slice(start, end)
-      .filter((p): p is number => p !== null && p > 0);
-    if (windowVals.length === 0) return fallback;
-    return rule === 'rolling_75th_13w'
-      ? quantile(windowVals, 0.75)
-      : median(windowVals);
+    const win = prices.slice(start, end).filter((p) => p > 0);
+    if (win.length === 0) return fallback;
+    return rule === 'rolling_75th_13w' ? quantile(win, 0.75) : median(win);
   });
-}
-
-function enrichEntityAndObservations(
-  entityId: string,
-  region: string,
-  product: string,
-  customAttrs: Record<string, string>,
-  histWeeks: string[],
-  rawSalesArr: (number | null)[],
-  rawPriceArr: (number | null)[],
-  imputationMethod: ImputationMethod,
-  refRule: ReferencePriceRule,
-  promoThresholdPct: number
-): { entity: CanonicalEntity; observations: WeeklyObservation[] } {
-  const { imputed, flags } = imputePrices(rawPriceArr, rawSalesArr, imputationMethod);
-  const refPrices = computeReferencePrices(imputed, refRule);
-
-  let firstActive = rawSalesArr.findIndex((s, i) => (s ?? 0) > 0 || rawPriceArr[i] !== null);
-  if (firstActive < 0) firstActive = 0;
-
-  const activeSales: number[] = [];
-  let missingPrices = 0;
-  let zeroSalesWeeks = 0;
-  let promoUnitSum = 0;
-  let totalUnitSum = 0;
-
-  const observations: WeeklyObservation[] = histWeeks.map((wk, idx) => {
-    const s = rawSalesArr[idx];
-    const p = rawPriceArr[idx];
-    const imp = imputed[idx];
-    const regP = refPrices[idx] || imp || 25;
-    const discPct = imp && regP > 0 ? Math.max(0, ((regP - imp) / regP) * 100) : 0;
-    const isPromo = (s ?? 0) > 0 && discPct >= promoThresholdPct;
-
-    if (idx >= firstActive) {
-      if ((s ?? 0) === 0) zeroSalesWeeks++;
-      if ((s ?? 0) > 0 && (p === null || p <= 0)) missingPrices++;
-      if (s !== null && s >= 0) {
-        activeSales.push(s);
-        totalUnitSum += s;
-        if (isPromo) promoUnitSum += s;
-      }
-    }
-
-    return {
-      week: wk,
-      weekIndex: idx,
-      weekOfYear: getIsoWeek(wk),
-      isHistorical: true,
-      rawSales: s,
-      rawPrice: p,
-      imputedPrice: imp,
-      isPriceImputed: idx >= firstActive && (s ?? 0) > 0 && flags[idx],
-      regularPrice: regP,
-      discountPct: discPct,
-      isPromo,
-      seasonEvent: getSeasonEvent(wk),
-    };
-  });
-
-  const meanSales =
-    activeSales.length > 0
-      ? activeSales.reduce((a, b) => a + b, 0) / activeSales.length
-      : 0;
-  const variance =
-    activeSales.length > 1
-      ? activeSales.reduce((a, b) => a + Math.pow(b - meanSales, 2), 0) /
-        (activeSales.length - 1)
-      : 0;
-  const cv = meanSales > 0 ? Math.sqrt(variance) / meanSales : 0;
-
-  // Detect structural regime shift (comparing trailing 16 weeks vs preceding active weeks)
-  let hasRegimeShift = false;
-  let regimeShiftWeek: string | null = null;
-  if (activeSales.length >= 28) {
-    const split = activeSales.length - 16;
-    const medBefore = median(activeSales.slice(0, split));
-    const medAfter = median(activeSales.slice(split));
-    if (medBefore > 0 && (medAfter / medBefore >= 3.2 || medBefore / Math.max(1, medAfter) >= 3.2)) {
-      hasRegimeShift = true;
-      regimeShiftWeek = histWeeks[firstActive + split] ?? null;
-    }
-  }
-
-  const promoShare = totalUnitSum > 0 ? promoUnitSum / totalUnitSum : 0;
-  let demandClass: CanonicalEntity['demandClass'] = 'Steady';
-  if (hasRegimeShift) demandClass = 'Regime Shift';
-  else if (promoShare >= 0.35) demandClass = 'Promotional';
-  else if (cv >= 0.65) demandClass = 'Volatile';
-
-  const entity: CanonicalEntity = {
-    id: entityId,
-    label: entityId,
-    region,
-    product,
-    demandClass,
-    attributes: {
-      region,
-      product,
-      entity: entityId,
-      demandClass,
-      ...customAttrs,
-    },
-    activeWeeks: histWeeks.length - firstActive,
-    missingPrices,
-    zeroSalesWeeks: histWeeks.slice(0, firstActive).length + zeroSalesWeeks,
-    cv,
-    hasRegimeShift,
-    regimeShiftWeek,
-  };
-
-  return { entity, observations };
 }
 
 export function buildDualMatrixDataset(
@@ -322,7 +217,7 @@ export function buildDualMatrixDataset(
   pricesRows: Record<string, unknown>[],
   datasetId = 'hafen-home-default',
   datasetName = 'Hafen & Home — Weekly Sales & Prices',
-  imputationMethod: ImputationMethod = 'linear',
+  missingDataHandling: MissingDataHandling = 'interpolate',
   refRule: ReferencePriceRule = 'rolling_75th_13w',
   promoThresholdPct = 15,
   existingFilters?: FilterDefinition[]
@@ -339,18 +234,19 @@ export function buildDualMatrixDataset(
     priceMapByWeek[wk] = {};
     for (const col of entityCols) {
       const raw = r[col];
-      const num = raw === '' || raw === null || raw === undefined ? NaN : Number(raw);
-      priceMapByWeek[wk][col] = Number.isFinite(num) && num > 0 ? num : null;
+      const str = raw === null || raw === undefined ? '' : String(raw).trim();
+      const num = str === '' ? NaN : Number(str);
+      priceMapByWeek[wk][col] = Number.isFinite(num) ? num : null;
     }
   }
 
-  const histWeeks: string[] = [];
+  const rawHistWeeks: string[] = [];
   const futureWeeks: string[] = [];
-  const salesByEntity: Record<string, (number | null)[]> = {};
-  const pricesByEntity: Record<string, (number | null)[]> = {};
+  const rawSalesByEntity: Record<string, (number | null)[]> = {};
+  const rawPricesByEntity: Record<string, (number | null)[]> = {};
   entityCols.forEach((c) => {
-    salesByEntity[c] = [];
-    pricesByEntity[c] = [];
+    rawSalesByEntity[c] = [];
+    rawPricesByEntity[c] = [];
   });
 
   for (const r of salesRows) {
@@ -358,21 +254,59 @@ export function buildDualMatrixDataset(
     if (!wk) continue;
     const vals = entityCols.map((c) => {
       const raw = r[c];
-      const num = raw === '' || raw === null || raw === undefined ? NaN : Number(raw);
+      const str = raw === null || raw === undefined ? '' : String(raw).trim();
+      const num = str === '' ? NaN : Number(str);
       return Number.isFinite(num) ? num : null;
     });
     const anyNonNull = vals.some((v) => v !== null);
     if (anyNonNull) {
-      histWeeks.push(wk);
+      rawHistWeeks.push(wk);
       entityCols.forEach((c, idx) => {
-        salesByEntity[c].push(vals[idx]);
-        pricesByEntity[c].push(priceMapByWeek[wk]?.[c] ?? null);
+        rawSalesByEntity[c].push(vals[idx]);
+        rawPricesByEntity[c].push(priceMapByWeek[wk]?.[c] ?? null);
       });
     } else {
       futureWeeks.push(wk);
     }
   }
 
+  // Build pure Empty-Cell Grid Map BEFORE cleaning (strictly flagging empty cells!)
+  let totalEmptyCells = 0;
+  const emptyCellGrid: EmptyCellMapRow[] = entityCols.map((col) => {
+    let rowEmptyCount = 0;
+    const cells = rawHistWeeks.map((wk, wIdx) => {
+      const isSaleEmpty = rawSalesByEntity[col][wIdx] === null;
+      const isPriceEmpty = rawPricesByEntity[col][wIdx] === null;
+      const isEmpty = isSaleEmpty || isPriceEmpty;
+      if (isEmpty) {
+        rowEmptyCount++;
+        totalEmptyCells++;
+      }
+      return { colLabel: wk, isEmpty };
+    });
+    return {
+      rowLabel: col,
+      cells,
+      emptyCount: rowEmptyCount,
+    };
+  });
+
+  // Apply Drop Rows if selected, otherwise clean in place
+  let keptWeekIndices = rawHistWeeks.map((_, i) => i);
+  if (missingDataHandling === 'drop_rows') {
+    const completeIndices = keptWeekIndices.filter((wIdx) =>
+      entityCols.every(
+        (col) =>
+          rawSalesByEntity[col][wIdx] !== null &&
+          rawPricesByEntity[col][wIdx] !== null
+      )
+    );
+    if (completeIndices.length >= 8) {
+      keptWeekIndices = completeIndices;
+    }
+  }
+
+  const histWeeks = keptWeekIndices.map((i) => rawHistWeeks[i]);
   const lastHistWeek = histWeeks[histWeeks.length - 1] ?? '2022-04-04';
   const extended52Weeks = Array.from({ length: 52 }, (_, i) =>
     futureWeeks[i] ?? addWeeksIso(lastHistWeek, i + 1)
@@ -385,20 +319,77 @@ export function buildDualMatrixDataset(
 
   for (const col of entityCols) {
     const { region, product } = splitEntityName(col);
-    const { entity, observations } = enrichEntityAndObservations(
-      col,
+    const sRawSlice = keptWeekIndices.map((i) => rawSalesByEntity[col][i]);
+    const pRawSlice = keptWeekIndices.map((i) => rawPricesByEntity[col][i]);
+
+    const sClean = cleanNumericSeries(sRawSlice, missingDataHandling, 0);
+    const pClean = cleanNumericSeries(pRawSlice, missingDataHandling, 25);
+    const refPrices = computeReferencePrices(pClean, refRule);
+
+    let firstActive = sClean.findIndex((v) => v > 0);
+    if (firstActive < 0) firstActive = 0;
+
+    const activeSales = sClean.slice(firstActive);
+    const mean =
+      activeSales.reduce((a, b) => a + b, 0) / Math.max(1, activeSales.length);
+    const std = Math.sqrt(
+      activeSales.reduce((a, b) => a + Math.pow(b - mean, 2), 0) /
+        Math.max(1, activeSales.length - 1)
+    );
+    const cv = mean > 0 ? std / mean : 0;
+
+    let promoUnits = 0;
+    let totUnits = 0;
+    const obs: WeeklyObservation[] = histWeeks.map((wk, idx) => {
+      const sVal = Math.max(0, sClean[idx]);
+      const pVal = Math.max(0.01, pClean[idx]);
+      const rVal = Math.max(0.01, refPrices[idx]);
+      const disc = rVal > 0 ? Math.max(0, ((rVal - pVal) / rVal) * 100) : 0;
+      const isPromo = sVal > 0 && disc >= promoThresholdPct;
+      if (idx >= firstActive) {
+        totUnits += sVal;
+        if (isPromo) promoUnits += sVal;
+      }
+      return {
+        week: wk,
+        weekIndex: idx,
+        weekOfYear: getIsoWeek(wk),
+        isHistorical: true,
+        rawSales: sRawSlice[idx],
+        rawPrice: pRawSlice[idx],
+        cleanSales: sVal,
+        imputedPrice: pVal,
+        wasEmptyCell: sRawSlice[idx] === null || pRawSlice[idx] === null,
+        regularPrice: rVal,
+        discountPct: disc,
+        isPromo,
+        seasonEvent: getSeasonEvent(wk),
+      };
+    });
+
+    const promoShare = totUnits > 0 ? promoUnits / totUnits : 0;
+    const demandClass: CanonicalEntity['demandClass'] =
+      promoShare >= 0.35 ? 'Promotional' : cv >= 0.65 ? 'Volatile' : 'Steady';
+
+    const emptyRow = emptyCellGrid.find((r) => r.rowLabel === col);
+
+    entities.push({
+      id: col,
+      label: col,
       region,
       product,
-      {},
-      histWeeks,
-      salesByEntity[col],
-      pricesByEntity[col],
-      imputationMethod,
-      refRule,
-      promoThresholdPct
-    );
-    entities.push(entity);
-    observationsByEntity[col] = observations;
+      demandClass,
+      attributes: {
+        region,
+        product,
+        entity: col,
+        demandClass,
+      },
+      activeWeeks: histWeeks.length - firstActive,
+      emptyCellsCount: emptyRow?.emptyCount ?? 0,
+      cv,
+    });
+    observationsByEntity[col] = obs;
   }
 
   const extractedHeaders: ExtractedHeaderInfo[] = [
@@ -406,31 +397,48 @@ export function buildDualMatrixDataset(
       key: weekCol,
       originalName: weekCol,
       detectedType: 'date',
-      nonNullCount: histWeeks.length + futureWeeks.length,
-      uniqueCount: histWeeks.length + futureWeeks.length,
-      sampleValues: histWeeks.slice(0, 3),
+      nonNullCount: rawHistWeeks.length,
+      emptyCount: 0,
+      totalRows: rawHistWeeks.length,
+      uniqueCount: rawHistWeeks.length,
+      sampleValues: rawHistWeeks.slice(0, 3),
       suggestedRole: 'time',
     },
-    ...entityCols.map((col) => ({
-      key: col,
-      originalName: col,
-      detectedType: 'number' as const,
-      nonNullCount: salesByEntity[col].filter((v) => v !== null).length,
-      uniqueCount: new Set(salesByEntity[col].filter((v) => v !== null)).size,
-      sampleValues: salesByEntity[col]
-        .filter((v): v is number => v !== null)
-        .slice(0, 3)
-        .map((v) => String(Math.round(v))),
-      suggestedRole: 'entity' as HeaderRole,
-    })),
+    ...entityCols.map((col) => {
+      const emp = emptyCellGrid.find((r) => r.rowLabel === col)?.emptyCount ?? 0;
+      return {
+        key: col,
+        originalName: col,
+        detectedType: 'number' as const,
+        nonNullCount: rawHistWeeks.length - emp,
+        emptyCount: emp,
+        totalRows: rawHistWeeks.length,
+        uniqueCount: new Set(
+          rawSalesByEntity[col].filter((v): v is number => v !== null)
+        ).size,
+        sampleValues: rawSalesByEntity[col]
+          .filter((v): v is number => v !== null)
+          .slice(0, 3)
+          .map((v) => String(Math.round(v))),
+        suggestedRole: 'entity' as HeaderRole,
+      };
+    }),
   ];
 
   const regions = Array.from(new Set(entities.map((e) => e.region)));
   const products = Array.from(new Set(entities.map((e) => e.product)));
 
-  const defaultFilters: FilterDefinition[] =
+  const filters: FilterDefinition[] =
     existingFilters && existingFilters.length > 0
-      ? existingFilters
+      ? existingFilters.map((f) => ({
+          ...f,
+          sourceHeaders:
+            f.sourceHeaders && f.sourceHeaders.length > 0
+              ? f.sourceHeaders
+              : f.fieldKey === 'seasonEvent'
+              ? [weekCol]
+              : entityCols,
+        }))
       : DEFAULT_FILTER_DEFINITIONS.map((f) => {
           if (f.fieldKey === 'region') return { ...f, datasetId, options: regions };
           if (f.fieldKey === 'product') return { ...f, datasetId, options: products };
@@ -450,12 +458,15 @@ export function buildDualMatrixDataset(
     entities,
     observationsByEntity,
     extractedHeaders,
-    filterDefinitions: defaultFilters,
+    emptyCellGrid,
+    totalEmptyCells,
+    remainingEmptyCellsAfterClean: 0,
+    filterDefinitions: filters,
   };
 }
 
 export function buildDefaultDataset(
-  imputationMethod: ImputationMethod = 'linear',
+  missingDataHandling: MissingDataHandling = 'interpolate',
   refRule: ReferencePriceRule = 'rolling_75th_13w',
   promoThresholdPct = 15,
   existingFilters?: FilterDefinition[]
@@ -467,321 +478,274 @@ export function buildDefaultDataset(
     pricesRows,
     'hafen-home-default',
     'Hafen & Home — Weekly Sales & Prices',
-    imputationMethod,
+    missingDataHandling,
     refRule,
     promoThresholdPct,
     existingFilters
   );
 }
 
-/**
- * Inspects ANY uploaded workbook/CSV buffer in Admin Dashboard and extracts headers + preview rows.
- */
-export interface RawUploadedSheetBundle {
-  fileName: string;
-  sheetNames: string[];
-  sheets: Record<string, Record<string, unknown>[]>;
-  isDualMatrixCandidate: boolean;
-  extractedHeaders: ExtractedHeaderInfo[];
-}
-
-export function inspectUploadedBuffer(
+export function parseUploadedDatasetBuffer(
   buffer: ArrayBuffer,
-  fileName: string
-): RawUploadedSheetBundle {
+  fileName: string,
+  missingDataHandling: MissingDataHandling = 'interpolate',
+  refRule: ReferencePriceRule = 'rolling_75th_13w',
+  promoThresholdPct = 15
+): CanonicalDataset {
   const wb = XLSX.read(buffer, { type: 'array', cellDates: false });
+  const datasetId = `ds-${Date.now().toString(36)}`;
+  const cleanTitle = fileName.replace(/\.(xlsx|xls|csv)$/i, '');
+
   const sheets: Record<string, Record<string, unknown>[]> = {};
-  for (const name of wb.SheetNames) {
-    sheets[name] = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[name], {
-      defval: '',
-    });
+  for (const sName of wb.SheetNames) {
+    sheets[sName] = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+      wb.Sheets[sName],
+      { defval: '' }
+    );
   }
 
-  const hasSalesAndPrices =
-    wb.SheetNames.length >= 2 &&
-    (wb.SheetNames.some((s) => /sale|unit|vol|qty/i.test(s)) ||
-      wb.SheetNames.some((s) => /price|eur|usd/i.test(s)));
+  // Dual sheet Sales + Price workbook
+  if (wb.SheetNames.length >= 2) {
+    const sSheet =
+      wb.SheetNames.find((s) => /sale|unit|vol|qty/i.test(s)) ?? wb.SheetNames[0];
+    const pSheet =
+      wb.SheetNames.find((s) => /price|eur|usd/i.test(s) && s !== sSheet) ??
+      wb.SheetNames[1];
+    return buildDualMatrixDataset(
+      sheets[sSheet] ?? [],
+      sheets[pSheet] ?? [],
+      datasetId,
+      cleanTitle,
+      missingDataHandling,
+      refRule,
+      promoThresholdPct
+    );
+  }
 
-  const primaryRows = sheets[wb.SheetNames[0]] ?? [];
-  const rawCols = Object.keys(primaryRows[0] ?? {}).filter((k) => k.trim() !== '');
+  // Single-sheet table: inspect headers automatically
+  const rows = sheets[wb.SheetNames[0]] ?? [];
+  const rawCols = Object.keys(rows[0] ?? {}).filter((k) => k.trim() !== '');
 
   const extractedHeaders: ExtractedHeaderInfo[] = rawCols.map((col) => {
-    const vals = primaryRows
-      .map((r) => r[col])
-      .filter((v) => v !== '' && v !== null && v !== undefined);
-    const strVals = vals.map((v) => String(v).trim());
-    const dateHits = vals.slice(0, 20).filter((v) => normalizeIsoDate(v) !== null).length;
-    const numHits = vals
-      .slice(0, 20)
-      .filter((v) => typeof v === 'number' || (!Number.isNaN(Number(v)) && String(v).trim() !== '')).length;
-    const checkLen = Math.max(1, Math.min(20, vals.length));
+    let emptyCnt = 0;
+    const nonEmpty: string[] = [];
+    rows.forEach((r) => {
+      const v = r[col];
+      if (v === '' || v === null || v === undefined) emptyCnt++;
+      else nonEmpty.push(String(v).trim());
+    });
+    const check = nonEmpty.slice(0, 20);
+    const dateHits = check.filter((v) => normalizeIsoDate(v) !== null).length;
+    const numHits = check.filter((v) => !Number.isNaN(Number(v))).length;
+    const denom = Math.max(1, check.length);
 
     let detectedType: ExtractedHeaderInfo['detectedType'] = 'string';
-    if (dateHits / checkLen >= 0.7 && /date|week|day|month|period|time/i.test(col)) {
-      detectedType = 'date';
-    } else if (numHits / checkLen >= 0.75) {
-      detectedType = 'number';
-    } else if (dateHits / checkLen >= 0.85) {
-      detectedType = 'date';
-    }
+    if (dateHits / denom >= 0.7) detectedType = 'date';
+    else if (numHits / denom >= 0.75) detectedType = 'number';
 
     let suggestedRole: HeaderRole = 'dimension';
     if (detectedType === 'date') suggestedRole = 'time';
-    else if (/sku|entity|item|series|product_id/i.test(col)) suggestedRole = 'entity';
-    else if (/sale|unit|qty|volume|demand|revenue/i.test(col) && detectedType === 'number')
+    else if (/sale|unit|qty|vol|demand/i.test(col) && detectedType === 'number')
       suggestedRole = 'metric_volume';
-    else if (/price|cost|rate|eur|usd/i.test(col) && detectedType === 'number')
+    else if (/price|cost|eur|usd/i.test(col) && detectedType === 'number')
       suggestedRole = 'metric_price';
-    else if (hasSalesAndPrices && detectedType === 'number') suggestedRole = 'entity';
-    else if (detectedType === 'number') suggestedRole = 'metric_other';
-    else suggestedRole = 'dimension';
+    else if (detectedType === 'number') suggestedRole = 'entity';
 
     return {
       key: col,
       originalName: col,
       detectedType,
-      nonNullCount: vals.length,
-      uniqueCount: new Set(strVals).size,
-      sampleValues: Array.from(new Set(strVals)).slice(0, 4),
+      nonNullCount: nonEmpty.length,
+      emptyCount: emptyCnt,
+      totalRows: rows.length,
+      uniqueCount: new Set(nonEmpty).size,
+      sampleValues: Array.from(new Set(nonEmpty)).slice(0, 3),
       suggestedRole,
     };
   });
 
-  return {
-    fileName,
-    sheetNames: wb.SheetNames,
-    sheets,
-    isDualMatrixCandidate: hasSalesAndPrices,
-    extractedHeaders,
-  };
-}
+  const numCols = extractedHeaders.filter((h) => h.detectedType === 'number');
+  const strCols = extractedHeaders.filter((h) => h.detectedType === 'string');
+  const dateCol = extractedHeaders.find((h) => h.detectedType === 'date')?.key;
 
-export interface AdminColumnMapping {
-  key: string;
-  label: string;
-  role: HeaderRole;
-  enableAsFilter: boolean;
-}
-
-/**
- * Converts ANY Admin-mapped uploaded dataset (either Wide Matrix OR Flat Relational Table)
- * into a CanonicalDataset with dynamic multi-checkbox FilterDefinitions!
- */
-export function buildCanonicalFromAdminUpload(
-  bundle: RawUploadedSheetBundle,
-  datasetName: string,
-  mappings: AdminColumnMapping[],
-  imputationMethod: ImputationMethod = 'linear',
-  refRule: ReferencePriceRule = 'rolling_75th_13w',
-  promoThresholdPct = 15
-): CanonicalDataset {
-  const datasetId = `ds-${Date.now().toString(36)}`;
-
-  // Mode A: Dual-sheet matrix (Sales sheet + Prices sheet) or Wide Single Sheet where multiple columns are mapped as `entity`
-  const entityMappedCols = mappings.filter((m) => m.role === 'entity');
-  const timeCol = mappings.find((m) => m.role === 'time')?.key ?? bundle.extractedHeaders[0]?.key;
-
-  if (bundle.isDualMatrixCandidate && entityMappedCols.length >= 2) {
-    const salesSheetName =
-      bundle.sheetNames.find((s) => /sale|unit|vol|qty/i.test(s)) ?? bundle.sheetNames[0];
-    const priceSheetName =
-      bundle.sheetNames.find((s) => /price|eur|usd/i.test(s) && s !== salesSheetName) ??
-      bundle.sheetNames[1];
-    const ds = buildDualMatrixDataset(
-      bundle.sheets[salesSheetName] ?? [],
-      bundle.sheets[priceSheetName] ?? [],
-      datasetId,
-      datasetName,
-      imputationMethod,
-      refRule,
-      promoThresholdPct
-    );
-    return ds;
-  }
-
-  if (entityMappedCols.length >= 2) {
-    const rows = bundle.sheets[bundle.sheetNames[0]] ?? [];
-    // Wide single-sheet volume matrix (synthesize flat €25 reference price if no price sheet)
+  // Wide numeric matrix (Date + multiple numeric entity columns)
+  if (strCols.length === 0 && numCols.length >= 2) {
     const fakePrices = rows.map((r) => {
-      const out: Record<string, unknown> = { [timeCol]: r[timeCol] };
-      entityMappedCols.forEach((m) => {
-        out[m.key] = 25;
+      const o: Record<string, unknown> = {};
+      if (dateCol) o[dateCol] = r[dateCol];
+      numCols.forEach((nc) => {
+        o[nc.key] = r[nc.key] === '' ? '' : 25;
       });
-      return out;
+      return o;
     });
     return buildDualMatrixDataset(
       rows,
       fakePrices,
       datasetId,
-      datasetName,
-      imputationMethod,
+      cleanTitle,
+      missingDataHandling,
       refRule,
       promoThresholdPct
     );
   }
 
-  // Mode B: Relational / Flat Table (Date col + Dimension/Entity cols + Volume col + optional Price col)
-  const rows = bundle.sheets[bundle.sheetNames[0]] ?? [];
-  const volumeCol =
-    mappings.find((m) => m.role === 'metric_volume')?.key ??
-    mappings.find((m) => m.role === 'metric_other')?.key;
-  const priceCol = mappings.find((m) => m.role === 'metric_price')?.key;
-  const entityCol = mappings.find((m) => m.role === 'entity')?.key;
-  const dimensionMappings = mappings.filter(
-    (m) => m.role === 'dimension' || (m.enableAsFilter && m.role !== 'time')
-  );
+  // Flat relational table
+  const volCol =
+    extractedHeaders.find((h) => h.suggestedRole === 'metric_volume')?.key ??
+    numCols[0]?.key;
+  const priceCol = extractedHeaders.find(
+    (h) => h.suggestedRole === 'metric_price' && h.key !== volCol
+  )?.key;
 
-  // Collect sorted unique dates
+  const sampleSlice = rows.slice(0, 120);
+  let totalEmptyCells = 0;
+  const emptyCellGrid: EmptyCellMapRow[] = rawCols.map((col) => {
+    let ec = 0;
+    const cells = sampleSlice.map((r, rIdx) => {
+      const v = r[col];
+      const isEmpty = v === '' || v === null || v === undefined;
+      if (isEmpty) {
+        ec++;
+        totalEmptyCells++;
+      }
+      return {
+        colLabel: dateCol
+          ? normalizeIsoDate(r[dateCol]) ?? `Row ${rIdx + 1}`
+          : `Row ${rIdx + 1}`,
+        isEmpty,
+      };
+    });
+    return { rowLabel: col, cells, emptyCount: ec };
+  });
+
+  const workingRows =
+    missingDataHandling === 'drop_rows'
+      ? rows.filter((r) =>
+          rawCols.every((c) => r[c] !== '' && r[c] !== null && r[c] !== undefined)
+        )
+      : rows;
+
   const weekSet = new Set<string>();
-  rows.forEach((r) => {
-    const d = timeCol ? normalizeIsoDate(r[timeCol]) : null;
+  workingRows.forEach((r) => {
+    const d = dateCol ? normalizeIsoDate(r[dateCol]) : null;
     if (d) weekSet.add(d);
   });
   const sortedWeeks =
     weekSet.size > 0
       ? Array.from(weekSet).sort()
-      : Array.from({ length: Math.min(rows.length, 52) }, (_, i) =>
+      : Array.from({ length: Math.min(52, Math.max(12, workingRows.length)) }, (_, i) =>
           addWeeksIso('2022-01-03', i)
         );
+  const wkMap = new Map(sortedWeeks.map((w, i) => [w, i]));
 
-  const weekIndexMap = new Map<string, number>();
-  sortedWeeks.forEach((w, idx) => weekIndexMap.set(w, idx));
+  const primaryEntityCol = strCols[0]?.key;
+  const groups = new Map<
+    string,
+    {
+      attrs: Record<string, string>;
+      sales: (number | null)[];
+      prices: (number | null)[];
+    }
+  >();
 
-  // Group rows into canonical entities
-  interface GroupAcc {
-    id: string;
-    region: string;
-    product: string;
-    attrs: Record<string, string>;
-    salesSum: (number | null)[];
-    priceWeighted: number[];
-    priceWeight: number[];
-  }
-
-  const groups = new Map<string, GroupAcc>();
-  const regMapping = dimensionMappings.find((d) => /region|loc|country|market|zone|store/i.test(d.key));
-  const prodMapping = dimensionMappings.find(
-    (d) => d.key !== regMapping?.key && /prod|cat|item|brand|group|dept/i.test(d.key)
-  );
-
-  rows.forEach((r, rowIdx) => {
+  workingRows.forEach((r, idx) => {
     const wk =
-      (timeCol ? normalizeIsoDate(r[timeCol]) : null) ??
-      sortedWeeks[rowIdx % sortedWeeks.length];
-    const wIdx = weekIndexMap.get(wk);
-    if (wIdx === undefined) return;
+      (dateCol ? normalizeIsoDate(r[dateCol]) : null) ??
+      sortedWeeks[idx % sortedWeeks.length];
+    const wIdx = wkMap.get(wk) ?? 0;
+    const entId = primaryEntityCol
+      ? String(r[primaryEntityCol] || 'Series 1').trim()
+      : 'All Data';
 
-    const entVal = entityCol
-      ? String(r[entityCol] || 'All').trim()
-      : dimensionMappings.length > 0
-      ? dimensionMappings
-          .slice(0, 2)
-          .map((m) => String(r[m.key] || 'Unspecified').trim())
-          .join(' · ')
-      : 'Portfolio Total';
-
-    if (!groups.has(entVal)) {
-      const attrs: Record<string, string> = {};
-      mappings.forEach((m) => {
-        if (m.role === 'dimension' || m.role === 'entity' || m.enableAsFilter) {
-          attrs[m.key] = String(r[m.key] ?? 'Unspecified').trim() || 'Unspecified';
-        }
+    if (!groups.has(entId)) {
+      const attrs: Record<string, string> = { entity: entId };
+      strCols.forEach((sc) => {
+        attrs[sc.key] = String(r[sc.key] || 'Unspecified').trim() || 'Unspecified';
       });
-      const regionVal = regMapping
-        ? String(r[regMapping.key] || 'Default Region').trim()
-        : 'All Regions';
-      const productVal = prodMapping
-        ? String(r[prodMapping.key] || entVal).trim()
-        : entVal;
-
-      groups.set(entVal, {
-        id: entVal,
-        region: regionVal,
-        product: productVal,
+      groups.set(entId, {
         attrs,
-        salesSum: new Array(sortedWeeks.length).fill(null),
-        priceWeighted: new Array(sortedWeeks.length).fill(0),
-        priceWeight: new Array(sortedWeeks.length).fill(0),
+        sales: new Array(sortedWeeks.length).fill(null),
+        prices: new Array(sortedWeeks.length).fill(null),
       });
     }
-
-    const g = groups.get(entVal)!;
-    const vRaw = volumeCol ? Number(r[volumeCol]) : 1;
-    const vol = Number.isFinite(vRaw) ? vRaw : 0;
-    g.salesSum[wIdx] = (g.salesSum[wIdx] ?? 0) + vol;
-
-    if (priceCol) {
-      const pRaw = Number(r[priceCol]);
-      if (Number.isFinite(pRaw) && pRaw > 0) {
-        const w = Math.max(1, vol);
-        g.priceWeighted[wIdx] += pRaw * w;
-        g.priceWeight[wIdx] += w;
-      }
+    const g = groups.get(entId)!;
+    const vNum = volCol && r[volCol] !== '' ? Number(r[volCol]) : NaN;
+    if (Number.isFinite(vNum)) {
+      g.sales[wIdx] = (g.sales[wIdx] ?? 0) + vNum;
+    }
+    if (priceCol && r[priceCol] !== '') {
+      const pNum = Number(r[priceCol]);
+      if (Number.isFinite(pNum)) g.prices[wIdx] = pNum;
     }
   });
 
   const entities: CanonicalEntity[] = [];
   const observationsByEntity: Record<string, WeeklyObservation[]> = {};
 
-  Array.from(groups.values())
-    .slice(0, 60)
-    .forEach((g) => {
-      const prices: (number | null)[] = g.salesSum.map((_, idx) =>
-        g.priceWeight[idx] > 0 ? g.priceWeighted[idx] / g.priceWeight[idx] : priceCol ? null : 25
-      );
-      const { entity, observations } = enrichEntityAndObservations(
-        g.id,
-        g.region,
-        g.product,
-        g.attrs,
-        sortedWeeks,
-        g.salesSum,
-        prices,
-        imputationMethod,
-        refRule,
-        promoThresholdPct
-      );
-      entities.push(entity);
-      observationsByEntity[g.id] = observations;
+  Array.from(groups.entries())
+    .slice(0, 50)
+    .forEach(([entId, g]) => {
+      const sClean = cleanNumericSeries(g.sales, missingDataHandling, 0);
+      const pClean = cleanNumericSeries(g.prices, missingDataHandling, 25);
+      const refP = computeReferencePrices(pClean, refRule);
+
+      entities.push({
+        id: entId,
+        label: entId,
+        region: g.attrs[strCols[1]?.key ?? ''] || 'All',
+        product: entId,
+        demandClass: 'Steady',
+        attributes: g.attrs,
+        activeWeeks: sortedWeeks.length,
+        emptyCellsCount: g.sales.filter((x) => x === null).length,
+        cv: 0.25,
+      });
+
+      observationsByEntity[entId] = sortedWeeks.map((wk, idx) => ({
+        week: wk,
+        weekIndex: idx,
+        weekOfYear: getIsoWeek(wk),
+        isHistorical: true,
+        rawSales: g.sales[idx],
+        rawPrice: g.prices[idx],
+        cleanSales: Math.max(0, sClean[idx]),
+        imputedPrice: Math.max(0.01, pClean[idx]),
+        wasEmptyCell: g.sales[idx] === null,
+        regularPrice: Math.max(0.01, refP[idx]),
+        discountPct:
+          refP[idx] > 0
+            ? Math.max(0, ((refP[idx] - pClean[idx]) / refP[idx]) * 100)
+            : 0,
+        isPromo: false,
+        seasonEvent: getSeasonEvent(wk),
+      }));
     });
 
   const lastWk = sortedWeeks[sortedWeeks.length - 1] ?? '2022-04-04';
   const extended52Weeks = Array.from({ length: 52 }, (_, i) => addWeeksIso(lastWk, i + 1));
 
-  // Build custom multi-checkbox filter definitions directly from Admin's enabled headers!
-  const customFilterDefs: FilterDefinition[] = [];
-  mappings
-    .filter((m) => m.enableAsFilter && m.role !== 'time')
-    .forEach((m) => {
-      const uniqueOpts = Array.from(
-        new Set(
-          entities
-            .map((e) => e.attributes[m.key])
-            .filter((v): v is string => Boolean(v))
-        )
-      ).slice(0, 100);
-      if (uniqueOpts.length > 0) {
-        customFilterDefs.push({
-          id: `flt-${datasetId}-${m.key}`,
-          datasetId,
-          fieldKey: m.key,
-          label: m.label || m.key,
-          role: m.role,
-          controlType: 'multi_checkbox',
-          enabled: true,
-          options: uniqueOpts,
-          updatedAt: new Date().toISOString(),
-        });
-      }
-    });
+  const dynamicFilters: FilterDefinition[] = strCols.map((sc) => ({
+    id: `flt-${datasetId}-${sc.key}`,
+    datasetId,
+    fieldKey: sc.key,
+    label: sc.originalName,
+    sourceHeaders: [sc.key],
+    role: 'dimension',
+    controlType: 'multi_checkbox',
+    enabled: true,
+    options: Array.from(
+      new Set(entities.map((e) => e.attributes[sc.key]).filter(Boolean))
+    ),
+    updatedAt: new Date().toISOString(),
+  }));
 
-  // Always include entity, demandClass, and promoStatus filters if not already mapped
-  if (!customFilterDefs.some((f) => f.fieldKey === 'entity')) {
-    customFilterDefs.unshift({
+  if (dynamicFilters.length === 0) {
+    dynamicFilters.push({
       id: `flt-${datasetId}-entity`,
       datasetId,
       fieldKey: 'entity',
-      label: 'Entity / Series',
+      label: 'Entity',
+      sourceHeaders: [rawCols[0] ?? 'Entity'],
       role: 'entity',
       controlType: 'multi_checkbox',
       enabled: true,
@@ -789,34 +753,10 @@ export function buildCanonicalFromAdminUpload(
       updatedAt: new Date().toISOString(),
     });
   }
-  customFilterDefs.push(
-    {
-      id: `flt-${datasetId}-demandClass`,
-      datasetId,
-      fieldKey: 'demandClass',
-      label: 'Demand Class',
-      role: 'dimension',
-      controlType: 'multi_checkbox',
-      enabled: true,
-      options: ['Steady', 'Promotional', 'Volatile', 'Regime Shift'],
-      updatedAt: new Date().toISOString(),
-    },
-    {
-      id: `flt-${datasetId}-promoStatus`,
-      datasetId,
-      fieldKey: 'promoStatus',
-      label: 'Price Mode',
-      role: 'dimension',
-      controlType: 'multi_checkbox',
-      enabled: true,
-      options: ['Regular Week', 'Discounted Week'],
-      updatedAt: new Date().toISOString(),
-    }
-  );
 
   return {
     id: datasetId,
-    name: datasetName,
+    name: cleanTitle,
     sourceType: 'relational_table',
     createdAt: new Date().toISOString(),
     historicalWeeks: sortedWeeks,
@@ -824,84 +764,10 @@ export function buildCanonicalFromAdminUpload(
     extended52Weeks,
     entities,
     observationsByEntity,
-    extractedHeaders: bundle.extractedHeaders,
-    filterDefinitions: customFilterDefs,
+    extractedHeaders,
+    emptyCellGrid,
+    totalEmptyCells,
+    remainingEmptyCellsAfterClean: 0,
+    filterDefinitions: dynamicFilters,
   };
-}
-
-export function collectDatasetExceptions(dataset: CanonicalDataset): ExceptionRecord[] {
-  const out: ExceptionRecord[] = [];
-  for (const ent of dataset.entities) {
-    const obs = dataset.observationsByEntity[ent.id] ?? [];
-    const firstActive = obs.findIndex((o) => (o.rawSales ?? 0) > 0 || o.rawPrice !== null);
-
-    if (firstActive > 0) {
-      out.push({
-        entityId: ent.id,
-        region: ent.region,
-        product: ent.product,
-        week: `${obs[0].week} → ${obs[firstActive - 1].week}`,
-        type: 'Pre-Launch Zero',
-        detail: `${firstActive} leading zero-unit weeks prior to market launch`,
-        handling: 'Excluded from model fitting & elasticity estimation',
-      });
-    }
-
-    if (ent.hasRegimeShift && ent.regimeShiftWeek) {
-      out.push({
-        entityId: ent.id,
-        region: ent.region,
-        product: ent.product,
-        week: ent.regimeShiftWeek,
-        type: 'Regime Shift',
-        detail: 'Structural >3.2x step shift in median weekly demand & price mix',
-        handling: 'Recency-weighted OLS & AR(1) state adaptation',
-      });
-    }
-
-    const activeUnits = obs
-      .slice(Math.max(0, firstActive))
-      .map((o) => o.rawSales ?? 0)
-      .filter((u) => u > 0);
-    const medU = median(activeUnits) || 1;
-
-    obs.slice(Math.max(0, firstActive)).forEach((o) => {
-      if ((o.rawSales ?? 0) > 0 && (o.rawPrice === null || o.rawPrice <= 0)) {
-        out.push({
-          entityId: ent.id,
-          region: ent.region,
-          product: ent.product,
-          week: o.week,
-          type: 'Missing Price',
-          detail: `${Math.round(o.rawSales ?? 0)} u sold with missing price (imputed €${(
-            o.imputedPrice ?? 0
-          ).toFixed(2)})`,
-          handling: 'Imputed via active missing-price rule',
-        });
-      } else if ((o.rawSales ?? 0) === 0) {
-        out.push({
-          entityId: ent.id,
-          region: ent.region,
-          product: ent.product,
-          week: o.week,
-          type: 'Interior Zero Gap',
-          detail: 'Post-launch zero-unit week (temporary stockout / gap)',
-          handling: 'Retained in timeline; skipped in log-regression',
-        });
-      } else if ((o.rawSales ?? 0) >= medU * 3.5 && (o.rawSales ?? 0) >= 800) {
-        out.push({
-          entityId: ent.id,
-          region: ent.region,
-          product: ent.product,
-          week: o.week,
-          type: 'Demand Spike',
-          detail: `${Math.round(o.rawSales ?? 0).toLocaleString()} u (${(
-            (o.rawSales ?? 0) / medU
-          ).toFixed(1)}x median)`,
-          handling: 'Controlled via holiday + price elasticity covariates',
-        });
-      }
-    });
-  }
-  return out;
 }
