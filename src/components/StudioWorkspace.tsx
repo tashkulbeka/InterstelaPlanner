@@ -26,7 +26,10 @@ import {
   evaluateEntityForecasts,
   exportForecastCsvString,
 } from '@/lib/analyticsEngine';
-import { buildDefaultDataset } from '@/lib/datasetEngine';
+import {
+  buildDefaultDataset,
+  parseUploadedDatasetBuffer,
+} from '@/lib/datasetEngine';
 import { AdminDataQualityPage } from '@/components/AdminDataQualityPage';
 import { AdminDatasetsPage } from '@/components/AdminDatasetsPage';
 import { AdminFilterMapPage } from '@/components/AdminFilterMapPage';
@@ -65,7 +68,12 @@ export function StudioWorkspace() {
   const [filterDefinitions, setFilterDefinitions] = useState<FilterDefinition[]>(
     DEFAULT_FILTER_DEFINITIONS
   );
-  const [customDatasets, setCustomDatasets] = useState<CanonicalDataset[]>([]);
+  const [customRawFiles, setCustomRawFiles] = useState<
+    { id: string; fileName: string; buffer: ArrayBuffer }[]
+  >([]);
+  const [fallbackCustomDatasets, setFallbackCustomDatasets] = useState<
+    CanonicalDataset[]
+  >([]);
   const [activeDatasetId, setActiveDatasetId] = useState<string>(
     'hafen-home-default'
   );
@@ -99,6 +107,28 @@ export function StudioWorkspace() {
     ]
   );
 
+  const customDatasets = useMemo(() => {
+    const fromBuffers = customRawFiles.map((item) =>
+      parseUploadedDatasetBuffer(
+        item.buffer,
+        item.fileName,
+        settings.missingDataHandling,
+        settings.referencePriceRule,
+        settings.promoThresholdPct,
+        item.id,
+        filterDefinitions.filter((f) => f.datasetId === item.id)
+      )
+    );
+    return [...fromBuffers, ...fallbackCustomDatasets];
+  }, [
+    customRawFiles,
+    fallbackCustomDatasets,
+    settings.missingDataHandling,
+    settings.referencePriceRule,
+    settings.promoThresholdPct,
+    filterDefinitions,
+  ]);
+
   const allDatasets = useMemo(
     () => [defaultDataset, ...customDatasets],
     [defaultDataset, customDatasets]
@@ -112,12 +142,8 @@ export function StudioWorkspace() {
   const currentScopedView = route === 'builder' && builderDraft ? builderDraft : activeView;
 
   const activeDataset = useMemo(() => {
-    const dsId =
-      route === 'view' || route === 'builder'
-        ? currentScopedView?.datasetId
-        : activeDatasetId;
-    return allDatasets.find((d) => d.id === dsId) ?? defaultDataset;
-  }, [route, currentScopedView?.datasetId, activeDatasetId, allDatasets, defaultDataset]);
+    return allDatasets.find((d) => d.id === activeDatasetId) ?? defaultDataset;
+  }, [activeDatasetId, allDatasets, defaultDataset]);
 
   // Hydrate v2/v3 state cleanly
   useEffect(() => {
@@ -586,11 +612,18 @@ export function StudioWorkspace() {
               datasets={allDatasets}
               settings={settings}
               onSelectDataset={setActiveDatasetId}
-              onRegisterDataset={(newDs) => {
-                setCustomDatasets((prev) => [
-                  newDs,
-                  ...prev.filter((d) => d.id !== newDs.id),
-                ]);
+              onRegisterDataset={(newDs, rawFile) => {
+                if (rawFile) {
+                  setCustomRawFiles((prev) => [
+                    { id: newDs.id, fileName: rawFile.fileName, buffer: rawFile.buffer },
+                    ...prev.filter((d) => d.id !== newDs.id),
+                  ]);
+                } else {
+                  setFallbackCustomDatasets((prev) => [
+                    newDs,
+                    ...prev.filter((d) => d.id !== newDs.id),
+                  ]);
+                }
                 setActiveDatasetId(newDs.id);
                 const nextFilters = [
                   ...filterDefinitions.filter((f) => f.datasetId !== newDs.id),
@@ -729,8 +762,10 @@ export function StudioWorkspace() {
                   )}
 
                   {datasetFilters
-                    .filter((f) =>
-                      activeView.attachedFilterKeys.includes(f.fieldKey)
+                    .filter(
+                      (f) =>
+                        activeView.datasetId !== activeDataset.id ||
+                        activeView.attachedFilterKeys.includes(f.fieldKey)
                     )
                     .map((flt) => (
                       <MultiCheckboxDropdown

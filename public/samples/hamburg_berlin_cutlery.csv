@@ -1,0 +1,781 @@
+Order_Week,City_Hub,Cutlery_Line,Steel_Finish,Units_Ordered,Unit_Price_EUR
+2023-07-03,Hamburg,Solingen Chef Knife,Hammered Forged,473,62.34
+2023-07-03,Hamburg,Damascus Santoku,Hammered Forged,178,87.75
+2023-07-03,Hamburg,Bistro Fork Set,Satin Brushed,480,34.89
+2023-07-03,Hamburg,Bouillon Spoon Set,Mirror Polished,631,22.6
+2023-07-03,Hamburg,Forged Steak Knives,Satin Brushed,,63.42
+2023-07-03,Berlin,Solingen Chef Knife,Hammered Forged,395,78.76
+2023-07-03,Berlin,Damascus Santoku,Hammered Forged,239,88.96
+2023-07-03,Berlin,Bistro Fork Set,Satin Brushed,713,34.24
+2023-07-03,Berlin,Bouillon Spoon Set,Mirror Polished,472,29.91
+2023-07-03,Berlin,Forged Steak Knives,Satin Brushed,,63.12
+2023-07-10,Hamburg,Solingen Chef Knife,Hammered Forged,269,78.37
+2023-07-10,Hamburg,Damascus Santoku,Hammered Forged,197,87.71
+2023-07-10,Hamburg,Bistro Fork Set,Satin Brushed,569,34.63
+2023-07-10,Hamburg,Bouillon Spoon Set,Mirror Polished,437,29.5
+2023-07-10,Hamburg,Forged Steak Knives,Satin Brushed,,64.1
+2023-07-10,Berlin,Solingen Chef Knife,Hammered Forged,406,79.09
+2023-07-10,Berlin,Damascus Santoku,Hammered Forged,258,88.6
+2023-07-10,Berlin,Bistro Fork Set,Satin Brushed,694,34.94
+2023-07-10,Berlin,Bouillon Spoon Set,Mirror Polished,550,29.81
+2023-07-10,Berlin,Forged Steak Knives,Satin Brushed,,63.36
+2023-07-17,Hamburg,Solingen Chef Knife,Hammered Forged,327,78.51
+2023-07-17,Hamburg,Damascus Santoku,Hammered Forged,200,87.67
+2023-07-17,Hamburg,Bistro Fork Set,Satin Brushed,504,34.4
+2023-07-17,Hamburg,Bouillon Spoon Set,Mirror Polished,444,29.5
+2023-07-17,Hamburg,Forged Steak Knives,Satin Brushed,,64.53
+2023-07-17,Berlin,Solingen Chef Knife,Hammered Forged,334,80
+2023-07-17,Berlin,Damascus Santoku,Hammered Forged,229,89.56
+2023-07-17,Berlin,Bistro Fork Set,Satin Brushed,1156,26.62
+2023-07-17,Berlin,Bouillon Spoon Set,Mirror Polished,562,29.4
+2023-07-17,Berlin,Forged Steak Knives,Satin Brushed,,63.56
+2023-07-24,Hamburg,Solingen Chef Knife,Hammered Forged,302,78.89
+2023-07-24,Hamburg,Damascus Santoku,Hammered Forged,197,89.35
+2023-07-24,Hamburg,Bistro Fork Set,Satin Brushed,831,29.01
+2023-07-24,Hamburg,Bouillon Spoon Set,Mirror Polished,444,29.54
+2023-07-24,Hamburg,Forged Steak Knives,Satin Brushed,,63.8
+2023-07-24,Berlin,Solingen Chef Knife,Hammered Forged,389,79.77
+2023-07-24,Berlin,Damascus Santoku,Hammered Forged,227,89.29
+2023-07-24,Berlin,Bistro Fork Set,Satin Brushed,735,34.91
+2023-07-24,Berlin,Bouillon Spoon Set,Mirror Polished,489,29.17
+2023-07-24,Berlin,Forged Steak Knives,Satin Brushed,,64
+2023-07-31,Hamburg,Solingen Chef Knife,Hammered Forged,292,79.63
+2023-07-31,Hamburg,Damascus Santoku,Hammered Forged,210,87.72
+2023-07-31,Hamburg,Bistro Fork Set,Satin Brushed,610,34.39
+2023-07-31,Hamburg,Bouillon Spoon Set,Mirror Polished,496,29.52
+2023-07-31,Hamburg,Forged Steak Knives,Satin Brushed,287,63.98
+2023-07-31,Berlin,Solingen Chef Knife,Hammered Forged,398,79.05
+2023-07-31,Berlin,Damascus Santoku,Hammered Forged,268,88.19
+2023-07-31,Berlin,Bistro Fork Set,Satin Brushed,763,34.32
+2023-07-31,Berlin,Bouillon Spoon Set,Mirror Polished,576,29.13
+2023-07-31,Berlin,Forged Steak Knives,Satin Brushed,299,63.97
+2023-08-07,Hamburg,Solingen Chef Knife,Hammered Forged,299,77.84
+2023-08-07,Hamburg,Damascus Santoku,Hammered Forged,221,89.7
+2023-08-07,Hamburg,Bistro Fork Set,Satin Brushed,510,34.95
+2023-08-07,Hamburg,Bouillon Spoon Set,Mirror Polished,454,29.56
+2023-08-07,Hamburg,Forged Steak Knives,Satin Brushed,257,63.78
+2023-08-07,Berlin,Solingen Chef Knife,Hammered Forged,360,79.81
+2023-08-07,Berlin,Damascus Santoku,Hammered Forged,349,74.94
+2023-08-07,Berlin,Bistro Fork Set,Satin Brushed,794,34.03
+2023-08-07,Berlin,Bouillon Spoon Set,Mirror Polished,531,29.52
+2023-08-07,Berlin,Forged Steak Knives,Satin Brushed,463,50.8
+2023-08-14,Hamburg,Solingen Chef Knife,Hammered Forged,313,78.98
+2023-08-14,Hamburg,Damascus Santoku,Hammered Forged,315,67.95
+2023-08-14,Hamburg,Bistro Fork Set,Satin Brushed,535,34.27
+2023-08-14,Hamburg,Bouillon Spoon Set,Mirror Polished,450,29.36
+2023-08-14,Hamburg,Forged Steak Knives,Satin Brushed,455,50.31
+2023-08-14,Berlin,Solingen Chef Knife,Hammered Forged,416,79.63
+2023-08-14,Berlin,Damascus Santoku,Hammered Forged,283,89.04
+2023-08-14,Berlin,Bistro Fork Set,Satin Brushed,829,33.99
+2023-08-14,Berlin,Bouillon Spoon Set,Mirror Polished,538,29.61
+2023-08-14,Berlin,Forged Steak Knives,Satin Brushed,355,64.38
+2023-08-21,Hamburg,Solingen Chef Knife,Hammered Forged,291,79.23
+2023-08-21,Hamburg,Damascus Santoku,Hammered Forged,222,88.45
+2023-08-21,Hamburg,Bistro Fork Set,Satin Brushed,666,34.39
+2023-08-21,Hamburg,Bouillon Spoon Set,Mirror Polished,536,29.25
+2023-08-21,Hamburg,Forged Steak Knives,Satin Brushed,284,63.69
+2023-08-21,Berlin,Solingen Chef Knife,Hammered Forged,356,79.89
+2023-08-21,Berlin,Damascus Santoku,Hammered Forged,262,89.33
+2023-08-21,Berlin,Bistro Fork Set,Satin Brushed,697,34.66
+2023-08-21,Berlin,Bouillon Spoon Set,Mirror Polished,617,29.76
+2023-08-21,Berlin,Forged Steak Knives,Satin Brushed,306,63.31
+2023-08-28,Hamburg,Solingen Chef Knife,Hammered Forged,346,79.11
+2023-08-28,Hamburg,Damascus Santoku,Hammered Forged,198,88.21
+2023-08-28,Hamburg,Bistro Fork Set,Satin Brushed,628,34.73
+2023-08-28,Hamburg,Bouillon Spoon Set,Mirror Polished,482,29.72
+2023-08-28,Hamburg,Forged Steak Knives,Satin Brushed,311,63.56
+2023-08-28,Berlin,Solingen Chef Knife,Hammered Forged,584,66.15
+2023-08-28,Berlin,Damascus Santoku,Hammered Forged,293,89.69
+2023-08-28,Berlin,Bistro Fork Set,Satin Brushed,703,34.64
+2023-08-28,Berlin,Bouillon Spoon Set,Mirror Polished,801,23.01
+2023-08-28,Berlin,Forged Steak Knives,Satin Brushed,341,64.21
+2023-09-04,Hamburg,Solingen Chef Knife,Hammered Forged,583,60.35
+2023-09-04,Hamburg,Damascus Santoku,Hammered Forged,244,88.92
+2023-09-04,Hamburg,Bistro Fork Set,Satin Brushed,710,34.04
+2023-09-04,Hamburg,Bouillon Spoon Set,Mirror Polished,716,22.88
+2023-09-04,Hamburg,Forged Steak Knives,Satin Brushed,265,64.92
+2023-09-04,Berlin,Solingen Chef Knife,Hammered Forged,446,78.16
+2023-09-04,Berlin,Damascus Santoku,Hammered Forged,272,89.65
+2023-09-04,Berlin,Bistro Fork Set,Satin Brushed,706,34.26
+2023-09-04,Berlin,Bouillon Spoon Set,Mirror Polished,679,29.79
+2023-09-04,Berlin,Forged Steak Knives,Satin Brushed,390,64.14
+2023-09-11,Hamburg,Solingen Chef Knife,Hammered Forged,316,78.59
+2023-09-11,Hamburg,Damascus Santoku,Hammered Forged,235,90.11
+2023-09-11,Hamburg,Bistro Fork Set,Satin Brushed,568,34.76
+2023-09-11,Hamburg,Bouillon Spoon Set,Mirror Polished,500,29.62
+2023-09-11,Hamburg,Forged Steak Knives,Satin Brushed,266,64.93
+2023-09-11,Berlin,Solingen Chef Knife,Hammered Forged,467,79.91
+2023-09-11,Berlin,Damascus Santoku,Hammered Forged,297,88.26
+2023-09-11,Berlin,Bistro Fork Set,Satin Brushed,863,34.17
+2023-09-11,Berlin,Bouillon Spoon Set,Mirror Polished,565,29.21
+2023-09-11,Berlin,Forged Steak Knives,Satin Brushed,339,63.98
+2023-09-18,Hamburg,Solingen Chef Knife,Hammered Forged,392,
+2023-09-18,Hamburg,Damascus Santoku,Hammered Forged,232,88.64
+2023-09-18,Hamburg,Bistro Fork Set,Satin Brushed,732,34.61
+2023-09-18,Hamburg,Bouillon Spoon Set,Mirror Polished,552,29.08
+2023-09-18,Hamburg,Forged Steak Knives,Satin Brushed,316,64.7
+2023-09-18,Berlin,Solingen Chef Knife,Hammered Forged,496,
+2023-09-18,Berlin,Damascus Santoku,Hammered Forged,248,89.72
+2023-09-18,Berlin,Bistro Fork Set,Satin Brushed,1256,27.67
+2023-09-18,Berlin,Bouillon Spoon Set,Mirror Polished,588,29.47
+2023-09-18,Berlin,Forged Steak Knives,Satin Brushed,392,63.25
+2023-09-25,Hamburg,Solingen Chef Knife,Hammered Forged,407,78.58
+2023-09-25,Hamburg,Damascus Santoku,Hammered Forged,243,89.85
+2023-09-25,Hamburg,Bistro Fork Set,Satin Brushed,1131,28.46
+2023-09-25,Hamburg,Bouillon Spoon Set,Mirror Polished,577,29.84
+2023-09-25,Hamburg,Forged Steak Knives,Satin Brushed,293,63.98
+2023-09-25,Berlin,Solingen Chef Knife,Hammered Forged,517,78.49
+2023-09-25,Berlin,Damascus Santoku,Hammered Forged,301,88.56
+2023-09-25,Berlin,Bistro Fork Set,Satin Brushed,949,34.16
+2023-09-25,Berlin,Bouillon Spoon Set,Mirror Polished,730,29.4
+2023-09-25,Berlin,Forged Steak Knives,Satin Brushed,348,63.15
+2023-10-02,Hamburg,Solingen Chef Knife,Hammered Forged,388,78.78
+2023-10-02,Hamburg,Damascus Santoku,Hammered Forged,221,90.3
+2023-10-02,Hamburg,Bistro Fork Set,Satin Brushed,716,35.01
+2023-10-02,Hamburg,Bouillon Spoon Set,Mirror Polished,564,29.47
+2023-10-02,Hamburg,Forged Steak Knives,Satin Brushed,287,64.9
+2023-10-02,Berlin,Solingen Chef Knife,Hammered Forged,504,79.29
+2023-10-02,Berlin,Damascus Santoku,Hammered Forged,289,87.8
+2023-10-02,Berlin,Bistro Fork Set,Satin Brushed,801,34.63
+2023-10-02,Berlin,Bouillon Spoon Set,Mirror Polished,726,29.93
+2023-10-02,Berlin,Forged Steak Knives,Satin Brushed,379,64.11
+2023-10-09,Hamburg,Solingen Chef Knife,Hammered Forged,370,78.87
+2023-10-09,Hamburg,Damascus Santoku,Hammered Forged,250,88.04
+2023-10-09,Hamburg,Bistro Fork Set,Satin Brushed,735,34.23
+2023-10-09,Hamburg,Bouillon Spoon Set,Mirror Polished,529,29.16
+2023-10-09,Hamburg,Forged Steak Knives,Satin Brushed,329,64.43
+2023-10-09,Berlin,Solingen Chef Knife,Hammered Forged,445,78.13
+2023-10-09,Berlin,Damascus Santoku,Hammered Forged,413,71.13
+2023-10-09,Berlin,Bistro Fork Set,Satin Brushed,853,34.61
+2023-10-09,Berlin,Bouillon Spoon Set,Mirror Polished,699,29.94
+2023-10-09,Berlin,Forged Steak Knives,Satin Brushed,578,49.94
+2023-10-16,Hamburg,Solingen Chef Knife,Hammered Forged,410,79.59
+2023-10-16,Hamburg,Damascus Santoku,Hammered Forged,333,71.98
+2023-10-16,Hamburg,Bistro Fork Set,Satin Brushed,803,34.09
+2023-10-16,Hamburg,Bouillon Spoon Set,Mirror Polished,498,29.65
+2023-10-16,Hamburg,Forged Steak Knives,Satin Brushed,529,50.03
+2023-10-16,Berlin,Solingen Chef Knife,Hammered Forged,450,79.6
+2023-10-16,Berlin,Damascus Santoku,Hammered Forged,297,90.21
+2023-10-16,Berlin,Bistro Fork Set,Satin Brushed,841,34.95
+2023-10-16,Berlin,Bouillon Spoon Set,Mirror Polished,687,29.34
+2023-10-16,Berlin,Forged Steak Knives,Satin Brushed,401,64.78
+2023-10-23,Hamburg,Solingen Chef Knife,Hammered Forged,365,79.54
+2023-10-23,Hamburg,Damascus Santoku,Hammered Forged,219,89.97
+2023-10-23,Hamburg,Bistro Fork Set,Satin Brushed,779,34.89
+2023-10-23,Hamburg,Bouillon Spoon Set,Mirror Polished,537,29.74
+2023-10-23,Hamburg,Forged Steak Knives,Satin Brushed,337,64.27
+2023-10-23,Berlin,Solingen Chef Knife,Hammered Forged,512,79.47
+2023-10-23,Berlin,Damascus Santoku,Hammered Forged,340,88.05
+2023-10-23,Berlin,Bistro Fork Set,Satin Brushed,847,34.75
+2023-10-23,Berlin,Bouillon Spoon Set,Mirror Polished,751,29.44
+2023-10-23,Berlin,Forged Steak Knives,Satin Brushed,390,64.11
+2023-10-30,Hamburg,Solingen Chef Knife,Hammered Forged,365,78.26
+2023-10-30,Hamburg,Damascus Santoku,Hammered Forged,239,87.81
+2023-10-30,Hamburg,Bistro Fork Set,Satin Brushed,691,34.06
+2023-10-30,Hamburg,Bouillon Spoon Set,Mirror Polished,603,29.93
+2023-10-30,Hamburg,Forged Steak Knives,Satin Brushed,345,63.85
+2023-10-30,Berlin,Solingen Chef Knife,Hammered Forged,731,63.75
+2023-10-30,Berlin,Damascus Santoku,Hammered Forged,303,89.82
+2023-10-30,Berlin,Bistro Fork Set,Satin Brushed,888,34.91
+2023-10-30,Berlin,Bouillon Spoon Set,Mirror Polished,903,24.49
+2023-10-30,Berlin,Forged Steak Knives,Satin Brushed,417,63.29
+2023-11-06,Hamburg,Solingen Chef Knife,Hammered Forged,825,59.65
+2023-11-06,Hamburg,Damascus Santoku,Hammered Forged,326,89.68
+2023-11-06,Hamburg,Bistro Fork Set,Satin Brushed,918,34.81
+2023-11-06,Hamburg,Bouillon Spoon Set,Mirror Polished,1140,23.97
+2023-11-06,Hamburg,Forged Steak Knives,Satin Brushed,413,63.18
+2023-11-06,Berlin,Solingen Chef Knife,Hammered Forged,760,79.14
+2023-11-06,Berlin,Damascus Santoku,Hammered Forged,471,90.01
+2023-11-06,Berlin,Bistro Fork Set,Satin Brushed,1218,34.41
+2023-11-06,Berlin,Bouillon Spoon Set,Mirror Polished,1027,29.28
+2023-11-06,Berlin,Forged Steak Knives,Satin Brushed,642,63.43
+2023-11-13,Hamburg,Solingen Chef Knife,Hammered Forged,811,64.18
+2023-11-13,Hamburg,Damascus Santoku,Hammered Forged,,68.72
+2023-11-13,Hamburg,Bistro Fork Set,Satin Brushed,1451,28.87
+2023-11-13,Hamburg,Bouillon Spoon Set,Mirror Polished,1093,22.69
+2023-11-13,Hamburg,Forged Steak Knives,Satin Brushed,729,52.14
+2023-11-13,Berlin,Solingen Chef Knife,Hammered Forged,998,63.66
+2023-11-13,Berlin,Damascus Santoku,Hammered Forged,,74.13
+2023-11-13,Berlin,Bistro Fork Set,Satin Brushed,2099,28
+2023-11-13,Berlin,Bouillon Spoon Set,Mirror Polished,1245,23.61
+2023-11-13,Berlin,Forged Steak Knives,Satin Brushed,836,54.2
+2023-11-20,Hamburg,Solingen Chef Knife,Hammered Forged,618,79.59
+2023-11-20,Hamburg,Damascus Santoku,Hammered Forged,388,90.08
+2023-11-20,Hamburg,Bistro Fork Set,Satin Brushed,991,34.9
+2023-11-20,Hamburg,Bouillon Spoon Set,Mirror Polished,844,29.08
+2023-11-20,Hamburg,Forged Steak Knives,Satin Brushed,485,63.25
+2023-11-20,Berlin,Solingen Chef Knife,Hammered Forged,764,78.7
+2023-11-20,Berlin,Damascus Santoku,Hammered Forged,407,89.37
+2023-11-20,Berlin,Bistro Fork Set,Satin Brushed,2211,28.16
+2023-11-20,Berlin,Bouillon Spoon Set,Mirror Polished,925,29.66
+2023-11-20,Berlin,Forged Steak Knives,Satin Brushed,648,63.69
+2023-11-27,Hamburg,Solingen Chef Knife,Hammered Forged,960,61.44
+2023-11-27,Hamburg,Damascus Santoku,Hammered Forged,450,72.91
+2023-11-27,Hamburg,Bistro Fork Set,Satin Brushed,1549,28.53
+2023-11-27,Hamburg,Bouillon Spoon Set,Mirror Polished,970,23.54
+2023-11-27,Hamburg,Forged Steak Knives,Satin Brushed,678,49.9
+2023-11-27,Berlin,Solingen Chef Knife,Hammered Forged,1163,61.46
+2023-11-27,Berlin,Damascus Santoku,Hammered Forged,584,72.72
+2023-11-27,Berlin,Bistro Fork Set,Satin Brushed,1688,29.29
+2023-11-27,Berlin,Bouillon Spoon Set,Mirror Polished,1475,23.59
+2023-11-27,Berlin,Forged Steak Knives,Satin Brushed,1037,49.43
+2023-12-04,Hamburg,Solingen Chef Knife,Hammered Forged,550,78.55
+2023-12-04,Hamburg,Damascus Santoku,Hammered Forged,420,90.15
+2023-12-04,Hamburg,Bistro Fork Set,Satin Brushed,1030,34.3
+2023-12-04,Hamburg,Bouillon Spoon Set,Mirror Polished,968,29.33
+2023-12-04,Hamburg,Forged Steak Knives,Satin Brushed,453,64.12
+2023-12-04,Berlin,Solingen Chef Knife,Hammered Forged,720,80.06
+2023-12-04,Berlin,Damascus Santoku,Hammered Forged,458,88.55
+2023-12-04,Berlin,Bistro Fork Set,Satin Brushed,1320,34.65
+2023-12-04,Berlin,Bouillon Spoon Set,Mirror Polished,1021,29.79
+2023-12-04,Berlin,Forged Steak Knives,Satin Brushed,630,63.34
+2023-12-11,Hamburg,Solingen Chef Knife,Hammered Forged,638,78.78
+2023-12-11,Hamburg,Damascus Santoku,Hammered Forged,415,88.72
+2023-12-11,Hamburg,Bistro Fork Set,Satin Brushed,1037,35.01
+2023-12-11,Hamburg,Bouillon Spoon Set,Mirror Polished,808,29.66
+2023-12-11,Hamburg,Forged Steak Knives,Satin Brushed,519,63.94
+2023-12-11,Berlin,Solingen Chef Knife,Hammered Forged,742,79.04
+2023-12-11,Berlin,Damascus Santoku,Hammered Forged,617,74.99
+2023-12-11,Berlin,Bistro Fork Set,Satin Brushed,1346,34.41
+2023-12-11,Berlin,Bouillon Spoon Set,Mirror Polished,980,29.19
+2023-12-11,Berlin,Forged Steak Knives,Satin Brushed,915,51.51
+2023-12-18,Hamburg,Solingen Chef Knife,Hammered Forged,562,79.38
+2023-12-18,Hamburg,Damascus Santoku,Hammered Forged,567,69.72
+2023-12-18,Hamburg,Bistro Fork Set,Satin Brushed,1029,34.66
+2023-12-18,Hamburg,Bouillon Spoon Set,Mirror Polished,818,29.43
+2023-12-18,Hamburg,Forged Steak Knives,Satin Brushed,772,50.9
+2023-12-18,Berlin,Solingen Chef Knife,Hammered Forged,831,78.54
+2023-12-18,Berlin,Damascus Santoku,Hammered Forged,512,88.35
+2023-12-18,Berlin,Bistro Fork Set,Satin Brushed,1378,34.08
+2023-12-18,Berlin,Bouillon Spoon Set,Mirror Polished,978,29.51
+2023-12-18,Berlin,Forged Steak Knives,Satin Brushed,644,64.44
+2023-12-25,Hamburg,Solingen Chef Knife,Hammered Forged,693,78.18
+2023-12-25,Hamburg,Damascus Santoku,Hammered Forged,393,88.72
+2023-12-25,Hamburg,Bistro Fork Set,Satin Brushed,1157,34.48
+2023-12-25,Hamburg,Bouillon Spoon Set,Mirror Polished,902,29.41
+2023-12-25,Hamburg,Forged Steak Knives,Satin Brushed,466,63.25
+2023-12-25,Berlin,Solingen Chef Knife,Hammered Forged,673,79.01
+2023-12-25,Berlin,Damascus Santoku,Hammered Forged,521,88.33
+2023-12-25,Berlin,Bistro Fork Set,Satin Brushed,1503,33.99
+2023-12-25,Berlin,Bouillon Spoon Set,Mirror Polished,1014,29.63
+2023-12-25,Berlin,Forged Steak Knives,Satin Brushed,644,63.19
+2024-01-01,Hamburg,Solingen Chef Knife,Hammered Forged,407,78.98
+2024-01-01,Hamburg,Damascus Santoku,Hammered Forged,239,88.56
+2024-01-01,Hamburg,Bistro Fork Set,Satin Brushed,792,34.9
+2024-01-01,Hamburg,Bouillon Spoon Set,Mirror Polished,615,29.73
+2024-01-01,Hamburg,Forged Steak Knives,Satin Brushed,334,64
+2024-01-01,Berlin,Solingen Chef Knife,Hammered Forged,743,64.32
+2024-01-01,Berlin,Damascus Santoku,Hammered Forged,289,88.94
+2024-01-01,Berlin,Bistro Fork Set,Satin Brushed,861,34.25
+2024-01-01,Berlin,Bouillon Spoon Set,Mirror Polished,1110,23.3
+2024-01-01,Berlin,Forged Steak Knives,Satin Brushed,449,63.23
+2024-01-08,Hamburg,Solingen Chef Knife,Hammered Forged,527,66.02
+2024-01-08,Hamburg,Damascus Santoku,Hammered Forged,267,90.01
+2024-01-08,Hamburg,Bistro Fork Set,Satin Brushed,726,34.2
+2024-01-08,Hamburg,Bouillon Spoon Set,Mirror Polished,734,24.39
+2024-01-08,Hamburg,Forged Steak Knives,Satin Brushed,326,64.43
+2024-01-08,Berlin,Solingen Chef Knife,Hammered Forged,484,78.3
+2024-01-08,Berlin,Damascus Santoku,Hammered Forged,361,88.33
+2024-01-08,Berlin,Bistro Fork Set,Satin Brushed,993,34.47
+2024-01-08,Berlin,Bouillon Spoon Set,Mirror Polished,818,29.35
+2024-01-08,Berlin,Forged Steak Knives,Satin Brushed,378,63.48
+2024-01-15,Hamburg,Solingen Chef Knife,Hammered Forged,388,79.85
+2024-01-15,Hamburg,Damascus Santoku,Hammered Forged,227,90.19
+2024-01-15,Hamburg,Bistro Fork Set,Satin Brushed,732,34.53
+2024-01-15,Hamburg,Bouillon Spoon Set,Mirror Polished,613,
+2024-01-15,Hamburg,Forged Steak Knives,Satin Brushed,375,63.84
+2024-01-15,Berlin,Solingen Chef Knife,Hammered Forged,514,77.92
+2024-01-15,Berlin,Damascus Santoku,Hammered Forged,322,88.87
+2024-01-15,Berlin,Bistro Fork Set,Satin Brushed,856,34.26
+2024-01-15,Berlin,Bouillon Spoon Set,Mirror Polished,738,
+2024-01-15,Berlin,Forged Steak Knives,Satin Brushed,385,64.12
+2024-01-22,Hamburg,Solingen Chef Knife,Hammered Forged,399,78.07
+2024-01-22,Hamburg,Damascus Santoku,Hammered Forged,258,88.08
+2024-01-22,Hamburg,Bistro Fork Set,Satin Brushed,672,34.84
+2024-01-22,Hamburg,Bouillon Spoon Set,Mirror Polished,542,29.77
+2024-01-22,Hamburg,Forged Steak Knives,Satin Brushed,372,63.58
+2024-01-22,Berlin,Solingen Chef Knife,Hammered Forged,505,78.7
+2024-01-22,Berlin,Damascus Santoku,Hammered Forged,336,89.18
+2024-01-22,Berlin,Bistro Fork Set,Satin Brushed,1778,26.68
+2024-01-22,Berlin,Bouillon Spoon Set,Mirror Polished,725,29.48
+2024-01-22,Berlin,Forged Steak Knives,Satin Brushed,394,64.57
+2024-01-29,Hamburg,Solingen Chef Knife,Hammered Forged,382,79.67
+2024-01-29,Hamburg,Damascus Santoku,Hammered Forged,234,89.73
+2024-01-29,Hamburg,Bistro Fork Set,Satin Brushed,1186,28.08
+2024-01-29,Hamburg,Bouillon Spoon Set,Mirror Polished,503,29.87
+2024-01-29,Hamburg,Forged Steak Knives,Satin Brushed,324,63.6
+2024-01-29,Berlin,Solingen Chef Knife,Hammered Forged,568,77.88
+2024-01-29,Berlin,Damascus Santoku,Hammered Forged,336,90.18
+2024-01-29,Berlin,Bistro Fork Set,Satin Brushed,936,34.26
+2024-01-29,Berlin,Bouillon Spoon Set,Mirror Polished,757,29.15
+2024-01-29,Berlin,Forged Steak Knives,Satin Brushed,448,63.08
+2024-02-05,Hamburg,Solingen Chef Knife,Hammered Forged,387,79.47
+2024-02-05,Hamburg,Damascus Santoku,Hammered Forged,227,89.29
+2024-02-05,Hamburg,Bistro Fork Set,Satin Brushed,827,34.09
+2024-02-05,Hamburg,Bouillon Spoon Set,Mirror Polished,550,29.42
+2024-02-05,Hamburg,Forged Steak Knives,Satin Brushed,359,63.09
+2024-02-05,Berlin,Solingen Chef Knife,Hammered Forged,518,78.89
+2024-02-05,Berlin,Damascus Santoku,Hammered Forged,317,88
+2024-02-05,Berlin,Bistro Fork Set,Satin Brushed,1002,34.15
+2024-02-05,Berlin,Bouillon Spoon Set,Mirror Polished,624,29.84
+2024-02-05,Berlin,Forged Steak Knives,Satin Brushed,422,63.75
+2024-02-12,Hamburg,Solingen Chef Knife,Hammered Forged,419,78.32
+2024-02-12,Hamburg,Damascus Santoku,Hammered Forged,245,89.7
+2024-02-12,Hamburg,Bistro Fork Set,Satin Brushed,640,34.85
+2024-02-12,Hamburg,Bouillon Spoon Set,Mirror Polished,609,29.35
+2024-02-12,Hamburg,Forged Steak Knives,Satin Brushed,326,63.91
+2024-02-12,Berlin,Solingen Chef Knife,Hammered Forged,529,79.25
+2024-02-12,Berlin,Damascus Santoku,Hammered Forged,415,73.76
+2024-02-12,Berlin,Bistro Fork Set,Satin Brushed,957,34.3
+2024-02-12,Berlin,Bouillon Spoon Set,Mirror Polished,771,29.3
+2024-02-12,Berlin,Forged Steak Knives,Satin Brushed,528,52.55
+2024-02-19,Hamburg,Solingen Chef Knife,Hammered Forged,367,78.34
+2024-02-19,Hamburg,Damascus Santoku,Hammered Forged,296,74.59
+2024-02-19,Hamburg,Bistro Fork Set,Satin Brushed,690,34.08
+2024-02-19,Hamburg,Bouillon Spoon Set,Mirror Polished,601,29.93
+2024-02-19,Hamburg,Forged Steak Knives,Satin Brushed,476,52.7
+2024-02-19,Berlin,Solingen Chef Knife,Hammered Forged,516,78.93
+2024-02-19,Berlin,Damascus Santoku,Hammered Forged,317,89.34
+2024-02-19,Berlin,Bistro Fork Set,Satin Brushed,853,34.97
+2024-02-19,Berlin,Bouillon Spoon Set,Mirror Polished,653,29.71
+2024-02-19,Berlin,Forged Steak Knives,Satin Brushed,433,63.98
+2024-02-26,Hamburg,Solingen Chef Knife,Hammered Forged,401,79.64
+2024-02-26,Hamburg,Damascus Santoku,Hammered Forged,228,89.89
+2024-02-26,Hamburg,Bistro Fork Set,Satin Brushed,756,34.67
+2024-02-26,Hamburg,Bouillon Spoon Set,Mirror Polished,537,29.34
+2024-02-26,Hamburg,Forged Steak Knives,Satin Brushed,315,64.29
+2024-02-26,Berlin,Solingen Chef Knife,Hammered Forged,486,78.82
+2024-02-26,Berlin,Damascus Santoku,Hammered Forged,281,89.17
+2024-02-26,Berlin,Bistro Fork Set,Satin Brushed,868,34.87
+2024-02-26,Berlin,Bouillon Spoon Set,Mirror Polished,616,29.54
+2024-02-26,Berlin,Forged Steak Knives,Satin Brushed,421,63.07
+2024-03-04,Hamburg,Solingen Chef Knife,Hammered Forged,377,79.87
+2024-03-04,Hamburg,Damascus Santoku,Hammered Forged,228,88.24
+2024-03-04,Hamburg,Bistro Fork Set,Satin Brushed,713,34.62
+2024-03-04,Hamburg,Bouillon Spoon Set,Mirror Polished,504,29.22
+2024-03-04,Hamburg,Forged Steak Knives,Satin Brushed,301,64.14
+2024-03-04,Berlin,Solingen Chef Knife,Hammered Forged,689,62.99
+2024-03-04,Berlin,Damascus Santoku,Hammered Forged,272,88.35
+2024-03-04,Berlin,Bistro Fork Set,Satin Brushed,834,34.82
+2024-03-04,Berlin,Bouillon Spoon Set,Mirror Polished,1021,22.83
+2024-03-04,Berlin,Forged Steak Knives,Satin Brushed,337,64.72
+2024-03-11,Hamburg,Solingen Chef Knife,Hammered Forged,509,61.28
+2024-03-11,Hamburg,Damascus Santoku,Hammered Forged,246,89.4
+2024-03-11,Hamburg,Bistro Fork Set,Satin Brushed,622,34.58
+2024-03-11,Hamburg,Bouillon Spoon Set,Mirror Polished,727,23.57
+2024-03-11,Hamburg,Forged Steak Knives,Satin Brushed,267,64.72
+2024-03-11,Berlin,Solingen Chef Knife,Hammered Forged,492,80.03
+2024-03-11,Berlin,Damascus Santoku,Hammered Forged,251,89.34
+2024-03-11,Berlin,Bistro Fork Set,Satin Brushed,753,34.2
+2024-03-11,Berlin,Bouillon Spoon Set,Mirror Polished,618,29.39
+2024-03-11,Berlin,Forged Steak Knives,Satin Brushed,327,64.78
+2024-03-18,Hamburg,Solingen Chef Knife,Hammered Forged,335,78.63
+2024-03-18,Hamburg,Damascus Santoku,Hammered Forged,224,88.24
+2024-03-18,Hamburg,Bistro Fork Set,Satin Brushed,708,34.66
+2024-03-18,Hamburg,Bouillon Spoon Set,Mirror Polished,567,29.67
+2024-03-18,Hamburg,Forged Steak Knives,Satin Brushed,258,64.9
+2024-03-18,Berlin,Solingen Chef Knife,Hammered Forged,407,79.71
+2024-03-18,Berlin,Damascus Santoku,Hammered Forged,255,88.78
+2024-03-18,Berlin,Bistro Fork Set,Satin Brushed,878,34.26
+2024-03-18,Berlin,Bouillon Spoon Set,Mirror Polished,610,29.26
+2024-03-18,Berlin,Forged Steak Knives,Satin Brushed,381,63.21
+2024-03-25,Hamburg,Solingen Chef Knife,Hammered Forged,361,79.29
+2024-03-25,Hamburg,Damascus Santoku,Hammered Forged,215,88.93
+2024-03-25,Hamburg,Bistro Fork Set,Satin Brushed,554,35
+2024-03-25,Hamburg,Bouillon Spoon Set,Mirror Polished,473,29.41
+2024-03-25,Hamburg,Forged Steak Knives,Satin Brushed,265,63.61
+2024-03-25,Berlin,Solingen Chef Knife,Hammered Forged,462,78.5
+2024-03-25,Berlin,Damascus Santoku,Hammered Forged,257,88.6
+2024-03-25,Berlin,Bistro Fork Set,Satin Brushed,1173,28.48
+2024-03-25,Berlin,Bouillon Spoon Set,Mirror Polished,668,29.88
+2024-03-25,Berlin,Forged Steak Knives,Satin Brushed,393,63.17
+2024-04-01,Hamburg,Solingen Chef Knife,Hammered Forged,315,79.21
+2024-04-01,Hamburg,Damascus Santoku,Hammered Forged,226,87.91
+2024-04-01,Hamburg,Bistro Fork Set,Satin Brushed,917,28.63
+2024-04-01,Hamburg,Bouillon Spoon Set,Mirror Polished,535,29.28
+2024-04-01,Hamburg,Forged Steak Knives,Satin Brushed,281,64.91
+2024-04-01,Berlin,Solingen Chef Knife,Hammered Forged,411,78.81
+2024-04-01,Berlin,Damascus Santoku,Hammered Forged,278,89.14
+2024-04-01,Berlin,Bistro Fork Set,Satin Brushed,704,34.55
+2024-04-01,Berlin,Bouillon Spoon Set,Mirror Polished,634,29.23
+2024-04-01,Berlin,Forged Steak Knives,Satin Brushed,335,63.55
+2024-04-08,Hamburg,Solingen Chef Knife,Hammered Forged,305,79.43
+2024-04-08,Hamburg,Damascus Santoku,Hammered Forged,237,89.15
+2024-04-08,Hamburg,Bistro Fork Set,Satin Brushed,662,34.69
+2024-04-08,Hamburg,Bouillon Spoon Set,Mirror Polished,548,29.38
+2024-04-08,Hamburg,Forged Steak Knives,Satin Brushed,284,63.47
+2024-04-08,Berlin,Solingen Chef Knife,Hammered Forged,419,79.36
+2024-04-08,Berlin,Damascus Santoku,Hammered Forged,250,88.41
+2024-04-08,Berlin,Bistro Fork Set,Satin Brushed,796,33.99
+2024-04-08,Berlin,Bouillon Spoon Set,Mirror Polished,601,29.39
+2024-04-08,Berlin,Forged Steak Knives,Satin Brushed,363,63.26
+2024-04-15,Hamburg,Solingen Chef Knife,Hammered Forged,384,78
+2024-04-15,Hamburg,Damascus Santoku,Hammered Forged,218,89.87
+2024-04-15,Hamburg,Bistro Fork Set,Satin Brushed,596,34.81
+2024-04-15,Hamburg,Bouillon Spoon Set,Mirror Polished,433,29.65
+2024-04-15,Hamburg,Forged Steak Knives,Satin Brushed,305,63.51
+2024-04-15,Berlin,Solingen Chef Knife,Hammered Forged,441,80.16
+2024-04-15,Berlin,Damascus Santoku,Hammered Forged,328,70.78
+2024-04-15,Berlin,Bistro Fork Set,Satin Brushed,751,34.36
+2024-04-15,Berlin,Bouillon Spoon Set,Mirror Polished,606,29.83
+2024-04-15,Berlin,Forged Steak Knives,Satin Brushed,608,50.6
+2024-04-22,Hamburg,Solingen Chef Knife,Hammered Forged,319,78.92
+2024-04-22,Hamburg,Damascus Santoku,Hammered Forged,265,71.05
+2024-04-22,Hamburg,Bistro Fork Set,Satin Brushed,582,34.39
+2024-04-22,Hamburg,Bouillon Spoon Set,Mirror Polished,500,29.26
+2024-04-22,Hamburg,Forged Steak Knives,Satin Brushed,418,51.88
+2024-04-22,Berlin,Solingen Chef Knife,Hammered Forged,431,79.42
+2024-04-22,Berlin,Damascus Santoku,Hammered Forged,241,89.56
+2024-04-22,Berlin,Bistro Fork Set,Satin Brushed,794,34.24
+2024-04-22,Berlin,Bouillon Spoon Set,Mirror Polished,625,29.33
+2024-04-22,Berlin,Forged Steak Knives,Satin Brushed,307,64.81
+2024-04-29,Hamburg,Solingen Chef Knife,Hammered Forged,299,78.96
+2024-04-29,Hamburg,Damascus Santoku,Hammered Forged,210,89.8
+2024-04-29,Hamburg,Bistro Fork Set,Satin Brushed,600,34.42
+2024-04-29,Hamburg,Bouillon Spoon Set,Mirror Polished,484,29.33
+2024-04-29,Hamburg,Forged Steak Knives,Satin Brushed,285,64.71
+2024-04-29,Berlin,Solingen Chef Knife,Hammered Forged,389,79.27
+2024-04-29,Berlin,Damascus Santoku,Hammered Forged,257,89.9
+2024-04-29,Berlin,Bistro Fork Set,Satin Brushed,690,34.91
+2024-04-29,Berlin,Bouillon Spoon Set,Mirror Polished,526,29.41
+2024-04-29,Berlin,Forged Steak Knives,Satin Brushed,331,64.34
+2024-05-06,Hamburg,Solingen Chef Knife,Hammered Forged,296,79.56
+2024-05-06,Hamburg,Damascus Santoku,Hammered Forged,234,87.85
+2024-05-06,Hamburg,Bistro Fork Set,Satin Brushed,,34.7
+2024-05-06,Hamburg,Bouillon Spoon Set,Mirror Polished,431,29.64
+2024-05-06,Hamburg,Forged Steak Knives,Satin Brushed,270,63.55
+2024-05-06,Berlin,Solingen Chef Knife,Hammered Forged,634,64.35
+2024-05-06,Berlin,Damascus Santoku,Hammered Forged,280,89.94
+2024-05-06,Berlin,Bistro Fork Set,Satin Brushed,699,35.01
+2024-05-06,Berlin,Bouillon Spoon Set,Mirror Polished,740,24.8
+2024-05-06,Berlin,Forged Steak Knives,Satin Brushed,295,63.86
+2024-05-13,Hamburg,Solingen Chef Knife,Hammered Forged,535,60.01
+2024-05-13,Hamburg,Damascus Santoku,Hammered Forged,196,88.12
+2024-05-13,Hamburg,Bistro Fork Set,Satin Brushed,612,34.64
+2024-05-13,Hamburg,Bouillon Spoon Set,Mirror Polished,654,23.72
+2024-05-13,Hamburg,Forged Steak Knives,Satin Brushed,257,63.59
+2024-05-13,Berlin,Solingen Chef Knife,Hammered Forged,385,78.68
+2024-05-13,Berlin,Damascus Santoku,Hammered Forged,263,87.77
+2024-05-13,Berlin,Bistro Fork Set,Satin Brushed,746,34.85
+2024-05-13,Berlin,Bouillon Spoon Set,Mirror Polished,577,29.22
+2024-05-13,Berlin,Forged Steak Knives,Satin Brushed,338,63.2
+2024-05-20,Hamburg,Solingen Chef Knife,Hammered Forged,331,78.36
+2024-05-20,Hamburg,Damascus Santoku,Hammered Forged,180,89.58
+2024-05-20,Hamburg,Bistro Fork Set,Satin Brushed,573,34.87
+2024-05-20,Hamburg,Bouillon Spoon Set,Mirror Polished,456,29.3
+2024-05-20,Hamburg,Forged Steak Knives,Satin Brushed,230,64.62
+2024-05-20,Berlin,Solingen Chef Knife,Hammered Forged,396,77.91
+2024-05-20,Berlin,Damascus Santoku,Hammered Forged,257,89.47
+2024-05-20,Berlin,Bistro Fork Set,Satin Brushed,730,34.91
+2024-05-20,Berlin,Bouillon Spoon Set,Mirror Polished,554,29.78
+2024-05-20,Berlin,Forged Steak Knives,Satin Brushed,338,64.21
+2024-05-27,Hamburg,Solingen Chef Knife,Hammered Forged,334,77.93
+2024-05-27,Hamburg,Damascus Santoku,Hammered Forged,185,88.19
+2024-05-27,Hamburg,Bistro Fork Set,Satin Brushed,592,34.94
+2024-05-27,Hamburg,Bouillon Spoon Set,Mirror Polished,515,29.23
+2024-05-27,Hamburg,Forged Steak Knives,Satin Brushed,279,63.47
+2024-05-27,Berlin,Solingen Chef Knife,Hammered Forged,414,77.96
+2024-05-27,Berlin,Damascus Santoku,Hammered Forged,253,89.03
+2024-05-27,Berlin,Bistro Fork Set,Satin Brushed,1126,28.83
+2024-05-27,Berlin,Bouillon Spoon Set,Mirror Polished,539,29.72
+2024-05-27,Berlin,Forged Steak Knives,Satin Brushed,362,63.84
+2024-06-03,Hamburg,Solingen Chef Knife,Hammered Forged,325,80.06
+2024-06-03,Hamburg,Damascus Santoku,Hammered Forged,188,88.75
+2024-06-03,Hamburg,Bistro Fork Set,Satin Brushed,1044,26.83
+2024-06-03,Hamburg,Bouillon Spoon Set,Mirror Polished,505,29.58
+2024-06-03,Hamburg,Forged Steak Knives,Satin Brushed,287,63.53
+2024-06-03,Berlin,Solingen Chef Knife,Hammered Forged,451,78.12
+2024-06-03,Berlin,Damascus Santoku,Hammered Forged,228,88.89
+2024-06-03,Berlin,Bistro Fork Set,Satin Brushed,757,34.42
+2024-06-03,Berlin,Bouillon Spoon Set,Mirror Polished,547,29.66
+2024-06-03,Berlin,Forged Steak Knives,Satin Brushed,285,64.44
+2024-06-10,Hamburg,Solingen Chef Knife,Hammered Forged,325,79.6
+2024-06-10,Hamburg,Damascus Santoku,Hammered Forged,186,87.88
+2024-06-10,Hamburg,Bistro Fork Set,Satin Brushed,583,34.19
+2024-06-10,Hamburg,Bouillon Spoon Set,Mirror Polished,430,29.65
+2024-06-10,Hamburg,Forged Steak Knives,Satin Brushed,260,63.63
+2024-06-10,Berlin,Solingen Chef Knife,Hammered Forged,389,79.08
+2024-06-10,Berlin,Damascus Santoku,Hammered Forged,259,88.58
+2024-06-10,Berlin,Bistro Fork Set,Satin Brushed,797,34.26
+2024-06-10,Berlin,Bouillon Spoon Set,Mirror Polished,624,29.11
+2024-06-10,Berlin,Forged Steak Knives,Satin Brushed,325,63.72
+2024-06-17,Hamburg,Solingen Chef Knife,Hammered Forged,354,79.88
+2024-06-17,Hamburg,Damascus Santoku,Hammered Forged,222,88.37
+2024-06-17,Hamburg,Bistro Fork Set,Satin Brushed,622,34.3
+2024-06-17,Hamburg,Bouillon Spoon Set,Mirror Polished,494,29.5
+2024-06-17,Hamburg,Forged Steak Knives,Satin Brushed,237,64.48
+2024-06-17,Berlin,Solingen Chef Knife,Hammered Forged,381,78.17
+2024-06-17,Berlin,Damascus Santoku,Hammered Forged,365,71.75
+2024-06-17,Berlin,Bistro Fork Set,Satin Brushed,682,34.58
+2024-06-17,Berlin,Bouillon Spoon Set,Mirror Polished,508,29.73
+2024-06-17,Berlin,Forged Steak Knives,Satin Brushed,535,50.63
+2024-06-24,Hamburg,Solingen Chef Knife,Hammered Forged,342,78.45
+2024-06-24,Hamburg,Damascus Santoku,Hammered Forged,244,75.07
+2024-06-24,Hamburg,Bistro Fork Set,Satin Brushed,622,34.55
+2024-06-24,Hamburg,Bouillon Spoon Set,Mirror Polished,506,29.34
+2024-06-24,Hamburg,Forged Steak Knives,Satin Brushed,403,50.29
+2024-06-24,Berlin,Solingen Chef Knife,Hammered Forged,424,79.8
+2024-06-24,Berlin,Damascus Santoku,Hammered Forged,259,88.12
+2024-06-24,Berlin,Bistro Fork Set,Satin Brushed,799,33.99
+2024-06-24,Berlin,Bouillon Spoon Set,Mirror Polished,522,29.4
+2024-06-24,Berlin,Forged Steak Knives,Satin Brushed,367,63.22
+2024-07-01,Hamburg,Solingen Chef Knife,Hammered Forged,319,78.25
+2024-07-01,Hamburg,Damascus Santoku,Hammered Forged,210,88.87
+2024-07-01,Hamburg,Bistro Fork Set,Satin Brushed,672,34.38
+2024-07-01,Hamburg,Bouillon Spoon Set,Mirror Polished,440,29.75
+2024-07-01,Hamburg,Forged Steak Knives,Satin Brushed,279,64.34
+2024-07-01,Berlin,Solingen Chef Knife,Hammered Forged,404,79.45
+2024-07-01,Berlin,Damascus Santoku,Hammered Forged,245,88.2
+2024-07-01,Berlin,Bistro Fork Set,Satin Brushed,841,34.31
+2024-07-01,Berlin,Bouillon Spoon Set,Mirror Polished,561,29.7
+2024-07-01,Berlin,Forged Steak Knives,Satin Brushed,312,
+2024-07-08,Hamburg,Solingen Chef Knife,Hammered Forged,341,79.38
+2024-07-08,Hamburg,Damascus Santoku,Hammered Forged,224,89.99
+2024-07-08,Hamburg,Bistro Fork Set,Satin Brushed,637,34.75
+2024-07-08,Hamburg,Bouillon Spoon Set,Mirror Polished,521,29.66
+2024-07-08,Hamburg,Forged Steak Knives,Satin Brushed,300,63.18
+2024-07-08,Berlin,Solingen Chef Knife,Hammered Forged,651,63.82
+2024-07-08,Berlin,Damascus Santoku,Hammered Forged,286,89.56
+2024-07-08,Berlin,Bistro Fork Set,Satin Brushed,809,34.49
+2024-07-08,Berlin,Bouillon Spoon Set,Mirror Polished,751,23.45
+2024-07-08,Berlin,Forged Steak Knives,Satin Brushed,359,64.82
+2024-07-15,Hamburg,Solingen Chef Knife,Hammered Forged,532,64.5
+2024-07-15,Hamburg,Damascus Santoku,Hammered Forged,205,88.49
+2024-07-15,Hamburg,Bistro Fork Set,Satin Brushed,639,34.19
+2024-07-15,Hamburg,Bouillon Spoon Set,Mirror Polished,660,22.55
+2024-07-15,Hamburg,Forged Steak Knives,Satin Brushed,288,64.38
+2024-07-15,Berlin,Solingen Chef Knife,Hammered Forged,409,77.89
+2024-07-15,Berlin,Damascus Santoku,Hammered Forged,234,90.27
+2024-07-15,Berlin,Bistro Fork Set,Satin Brushed,728,34.14
+2024-07-15,Berlin,Bouillon Spoon Set,Mirror Polished,600,29.78
+2024-07-15,Berlin,Forged Steak Knives,Satin Brushed,348,64.35
+2024-07-22,Hamburg,Solingen Chef Knife,Hammered Forged,345,79.89
+2024-07-22,Hamburg,Damascus Santoku,Hammered Forged,201,87.69
+2024-07-22,Hamburg,Bistro Fork Set,Satin Brushed,595,34.68
+2024-07-22,Hamburg,Bouillon Spoon Set,Mirror Polished,486,29.41
+2024-07-22,Hamburg,Forged Steak Knives,Satin Brushed,289,64.8
+2024-07-22,Berlin,Solingen Chef Knife,Hammered Forged,392,78.39
+2024-07-22,Berlin,Damascus Santoku,Hammered Forged,290,89.1
+2024-07-22,Berlin,Bistro Fork Set,Satin Brushed,684,34.79
+2024-07-22,Berlin,Bouillon Spoon Set,Mirror Polished,561,29.44
+2024-07-22,Berlin,Forged Steak Knives,Satin Brushed,345,64.9
+2024-07-29,Hamburg,Solingen Chef Knife,Hammered Forged,394,78.85
+2024-07-29,Hamburg,Damascus Santoku,Hammered Forged,235,89.31
+2024-07-29,Hamburg,Bistro Fork Set,Satin Brushed,667,34.08
+2024-07-29,Hamburg,Bouillon Spoon Set,Mirror Polished,458,29.91
+2024-07-29,Hamburg,Forged Steak Knives,Satin Brushed,278,63.3
+2024-07-29,Berlin,Solingen Chef Knife,Hammered Forged,488,78.37
+2024-07-29,Berlin,Damascus Santoku,Hammered Forged,284,89.7
+2024-07-29,Berlin,Bistro Fork Set,Satin Brushed,1131,28.51
+2024-07-29,Berlin,Bouillon Spoon Set,Mirror Polished,617,29.23
+2024-07-29,Berlin,Forged Steak Knives,Satin Brushed,333,64.53
+2024-08-05,Hamburg,Solingen Chef Knife,Hammered Forged,401,78.4
+2024-08-05,Hamburg,Damascus Santoku,Hammered Forged,214,88.67
+2024-08-05,Hamburg,Bistro Fork Set,Satin Brushed,951,28.31
+2024-08-05,Hamburg,Bouillon Spoon Set,Mirror Polished,569,29.35
+2024-08-05,Hamburg,Forged Steak Knives,Satin Brushed,324,64.69
+2024-08-05,Berlin,Solingen Chef Knife,Hammered Forged,417,79.81
+2024-08-05,Berlin,Damascus Santoku,Hammered Forged,264,89.2
+2024-08-05,Berlin,Bistro Fork Set,Satin Brushed,846,34.6
+2024-08-05,Berlin,Bouillon Spoon Set,Mirror Polished,699,29.51
+2024-08-05,Berlin,Forged Steak Knives,Satin Brushed,389,63.18
+2024-08-12,Hamburg,Solingen Chef Knife,Hammered Forged,345,78.14
+2024-08-12,Hamburg,Damascus Santoku,Hammered Forged,242,89.21
+2024-08-12,Hamburg,Bistro Fork Set,Satin Brushed,603,34.67
+2024-08-12,Hamburg,Bouillon Spoon Set,Mirror Polished,503,29.67
+2024-08-12,Hamburg,Forged Steak Knives,Satin Brushed,314,64.83
+2024-08-12,Berlin,Solingen Chef Knife,Hammered Forged,401,79.75
+2024-08-12,Berlin,Damascus Santoku,Hammered Forged,273,88.71
+2024-08-12,Berlin,Bistro Fork Set,Satin Brushed,736,34.52
+2024-08-12,Berlin,Bouillon Spoon Set,Mirror Polished,616,29.84
+2024-08-12,Berlin,Forged Steak Knives,Satin Brushed,357,63.04
+2024-08-19,Hamburg,Solingen Chef Knife,Hammered Forged,395,79.59
+2024-08-19,Hamburg,Damascus Santoku,Hammered Forged,244,90.07
+2024-08-19,Hamburg,Bistro Fork Set,Satin Brushed,607,34.49
+2024-08-19,Hamburg,Bouillon Spoon Set,Mirror Polished,550,29.25
+2024-08-19,Hamburg,Forged Steak Knives,Satin Brushed,352,63.25
+2024-08-19,Berlin,Solingen Chef Knife,Hammered Forged,424,78.25
+2024-08-19,Berlin,Damascus Santoku,Hammered Forged,384,70.82
+2024-08-19,Berlin,Bistro Fork Set,Satin Brushed,759,34.34
+2024-08-19,Berlin,Bouillon Spoon Set,Mirror Polished,646,29.27
+2024-08-19,Berlin,Forged Steak Knives,Satin Brushed,507,52.78
+2024-08-26,Hamburg,Solingen Chef Knife,Hammered Forged,343,79.54
+2024-08-26,Hamburg,Damascus Santoku,Hammered Forged,341,70.16
+2024-08-26,Hamburg,Bistro Fork Set,Satin Brushed,737,34.01
+2024-08-26,Hamburg,Bouillon Spoon Set,Mirror Polished,611,29.57
+2024-08-26,Hamburg,Forged Steak Knives,Satin Brushed,473,49.34
+2024-08-26,Berlin,Solingen Chef Knife,Hammered Forged,454,79.27
+2024-08-26,Berlin,Damascus Santoku,Hammered Forged,315,89.24
+2024-08-26,Berlin,Bistro Fork Set,Satin Brushed,835,35.01
+2024-08-26,Berlin,Bouillon Spoon Set,Mirror Polished,709,29.91
+2024-08-26,Berlin,Forged Steak Knives,Satin Brushed,403,64.06
+2024-09-02,Hamburg,Solingen Chef Knife,Hammered Forged,429,78.67
+2024-09-02,Hamburg,Damascus Santoku,Hammered Forged,232,88.45
+2024-09-02,Hamburg,Bistro Fork Set,Satin Brushed,678,34.6
+2024-09-02,Hamburg,Bouillon Spoon Set,Mirror Polished,510,29.37
+2024-09-02,Hamburg,Forged Steak Knives,Satin Brushed,351,63.16
+2024-09-02,Berlin,Solingen Chef Knife,Hammered Forged,,78.76
+2024-09-02,Berlin,Damascus Santoku,Hammered Forged,292,89.21
+2024-09-02,Berlin,Bistro Fork Set,Satin Brushed,972,34.58
+2024-09-02,Berlin,Bouillon Spoon Set,Mirror Polished,669,29.12
+2024-09-02,Berlin,Forged Steak Knives,Satin Brushed,437,64
+2024-09-09,Hamburg,Solingen Chef Knife,Hammered Forged,364,77.96
+2024-09-09,Hamburg,Damascus Santoku,Hammered Forged,270,87.68
+2024-09-09,Hamburg,Bistro Fork Set,Satin Brushed,682,34.75
+2024-09-09,Hamburg,Bouillon Spoon Set,Mirror Polished,576,29.23
+2024-09-09,Hamburg,Forged Steak Knives,Satin Brushed,372,63.31
+2024-09-09,Berlin,Solingen Chef Knife,Hammered Forged,826,61.18
+2024-09-09,Berlin,Damascus Santoku,Hammered Forged,300,88.12
+2024-09-09,Berlin,Bistro Fork Set,Satin Brushed,825,34.87
+2024-09-09,Berlin,Bouillon Spoon Set,Mirror Polished,848,23.57
+2024-09-09,Berlin,Forged Steak Knives,Satin Brushed,364,64.72
+2024-09-16,Hamburg,Solingen Chef Knife,Hammered Forged,661,64.11
+2024-09-16,Hamburg,Damascus Santoku,Hammered Forged,227,89.28
+2024-09-16,Hamburg,Bistro Fork Set,Satin Brushed,801,34.14
+2024-09-16,Hamburg,Bouillon Spoon Set,Mirror Polished,844,24.12
+2024-09-16,Hamburg,Forged Steak Knives,Satin Brushed,296,64.44
+2024-09-16,Berlin,Solingen Chef Knife,Hammered Forged,495,78.06
+2024-09-16,Berlin,Damascus Santoku,Hammered Forged,283,88.85
+2024-09-16,Berlin,Bistro Fork Set,Satin Brushed,991,34.38
+2024-09-16,Berlin,Bouillon Spoon Set,Mirror Polished,639,29.62
+2024-09-16,Berlin,Forged Steak Knives,Satin Brushed,451,64.55
+2024-09-23,Hamburg,Solingen Chef Knife,Hammered Forged,373,79
+2024-09-23,Hamburg,Damascus Santoku,Hammered Forged,287,88.4
+2024-09-23,Hamburg,Bistro Fork Set,Satin Brushed,782,34.19
+2024-09-23,Hamburg,Bouillon Spoon Set,Mirror Polished,652,29.75
+2024-09-23,Hamburg,Forged Steak Knives,Satin Brushed,372,64.44
+2024-09-23,Berlin,Solingen Chef Knife,Hammered Forged,563,80.08
+2024-09-23,Berlin,Damascus Santoku,Hammered Forged,349,89
+2024-09-23,Berlin,Bistro Fork Set,Satin Brushed,1006,34.38
+2024-09-23,Berlin,Bouillon Spoon Set,Mirror Polished,782,29.13
+2024-09-23,Berlin,Forged Steak Knives,Satin Brushed,463,63.51
+2024-09-30,Hamburg,Solingen Chef Knife,Hammered Forged,414,79.91
+2024-09-30,Hamburg,Damascus Santoku,Hammered Forged,237,90.23
+2024-09-30,Hamburg,Bistro Fork Set,Satin Brushed,749,34.87
+2024-09-30,Hamburg,Bouillon Spoon Set,Mirror Polished,580,29.39
+2024-09-30,Hamburg,Forged Steak Knives,Satin Brushed,387,63.63
+2024-09-30,Berlin,Solingen Chef Knife,Hammered Forged,507,78.8
+2024-09-30,Berlin,Damascus Santoku,Hammered Forged,336,89.21
+2024-09-30,Berlin,Bistro Fork Set,Satin Brushed,1367,28.25
+2024-09-30,Berlin,Bouillon Spoon Set,Mirror Polished,792,29.92
+2024-09-30,Berlin,Forged Steak Knives,Satin Brushed,408,64.81
+2024-10-07,Hamburg,Solingen Chef Knife,Hammered Forged,490,78.13
+2024-10-07,Hamburg,Damascus Santoku,Hammered Forged,286,89.32
+2024-10-07,Hamburg,Bistro Fork Set,Satin Brushed,1386,26.76
+2024-10-07,Hamburg,Bouillon Spoon Set,Mirror Polished,667,29.8
+2024-10-07,Hamburg,Forged Steak Knives,Satin Brushed,321,64.65
+2024-10-07,Berlin,Solingen Chef Knife,Hammered Forged,589,78.12
+2024-10-07,Berlin,Damascus Santoku,Hammered Forged,298,89.36
+2024-10-07,Berlin,Bistro Fork Set,Satin Brushed,986,34.76
+2024-10-07,Berlin,Bouillon Spoon Set,Mirror Polished,720,29.28
+2024-10-07,Berlin,Forged Steak Knives,Satin Brushed,397,64.8
+2024-10-14,Hamburg,Solingen Chef Knife,Hammered Forged,402,79.5
+2024-10-14,Hamburg,Damascus Santoku,Hammered Forged,270,
+2024-10-14,Hamburg,Bistro Fork Set,Satin Brushed,843,34.01
+2024-10-14,Hamburg,Bouillon Spoon Set,Mirror Polished,709,29.19
+2024-10-14,Hamburg,Forged Steak Knives,Satin Brushed,357,63.75
+2024-10-14,Berlin,Solingen Chef Knife,Hammered Forged,505,78.07
+2024-10-14,Berlin,Damascus Santoku,Hammered Forged,317,87.69
+2024-10-14,Berlin,Bistro Fork Set,Satin Brushed,1014,34.09
+2024-10-14,Berlin,Bouillon Spoon Set,Mirror Polished,862,29.81
+2024-10-14,Berlin,Forged Steak Knives,Satin Brushed,437,64.66
+2024-10-21,Hamburg,Solingen Chef Knife,Hammered Forged,463,79.68
+2024-10-21,Hamburg,Damascus Santoku,Hammered Forged,290,88.86
+2024-10-21,Hamburg,Bistro Fork Set,Satin Brushed,794,34.2
+2024-10-21,Hamburg,Bouillon Spoon Set,Mirror Polished,671,29.57
+2024-10-21,Hamburg,Forged Steak Knives,Satin Brushed,346,63.73
+2024-10-21,Berlin,Solingen Chef Knife,Hammered Forged,629,78.09
+2024-10-21,Berlin,Damascus Santoku,Hammered Forged,518,71.65
+2024-10-21,Berlin,Bistro Fork Set,Satin Brushed,1114,34.47
+2024-10-21,Berlin,Bouillon Spoon Set,Mirror Polished,827,29.23
+2024-10-21,Berlin,Forged Steak Knives,Satin Brushed,822,50.33
+2024-10-28,Hamburg,Solingen Chef Knife,Hammered Forged,446,80.15
+2024-10-28,Hamburg,Damascus Santoku,Hammered Forged,473,68.19
+2024-10-28,Hamburg,Bistro Fork Set,Satin Brushed,859,34.76
+2024-10-28,Hamburg,Bouillon Spoon Set,Mirror Polished,586,29.32
+2024-10-28,Hamburg,Forged Steak Knives,Satin Brushed,566,49.12
+2024-10-28,Berlin,Solingen Chef Knife,Hammered Forged,563,78.35
+2024-10-28,Berlin,Damascus Santoku,Hammered Forged,346,89.77
+2024-10-28,Berlin,Bistro Fork Set,Satin Brushed,987,34.39
+2024-10-28,Berlin,Bouillon Spoon Set,Mirror Polished,825,29.33
+2024-10-28,Berlin,Forged Steak Knives,Satin Brushed,408,63.89
+2024-11-04,Hamburg,Solingen Chef Knife,Hammered Forged,610,78.78
+2024-11-04,Hamburg,Damascus Santoku,Hammered Forged,352,88.69
+2024-11-04,Hamburg,Bistro Fork Set,Satin Brushed,1224,34.28
+2024-11-04,Hamburg,Bouillon Spoon Set,Mirror Polished,996,29.38
+2024-11-04,Hamburg,Forged Steak Knives,Satin Brushed,498,64.51
+2024-11-04,Berlin,Solingen Chef Knife,Hammered Forged,760,79.31
+2024-11-04,Berlin,Damascus Santoku,Hammered Forged,524,88.6
+2024-11-04,Berlin,Bistro Fork Set,Satin Brushed,1386,34.59
+2024-11-04,Berlin,Bouillon Spoon Set,Mirror Polished,1093,29.2
+2024-11-04,Berlin,Forged Steak Knives,Satin Brushed,561,64.19
+2024-11-11,Hamburg,Solingen Chef Knife,Hammered Forged,940,60.82
+2024-11-11,Hamburg,Damascus Santoku,Hammered Forged,468,73.98
+2024-11-11,Hamburg,Bistro Fork Set,Satin Brushed,2298,26.43
+2024-11-11,Hamburg,Bouillon Spoon Set,Mirror Polished,1286,22.74
+2024-11-11,Hamburg,Forged Steak Knives,Satin Brushed,786,49.7
+2024-11-11,Berlin,Solingen Chef Knife,Hammered Forged,1201,62.58
+2024-11-11,Berlin,Damascus Santoku,Hammered Forged,656,71
+2024-11-11,Berlin,Bistro Fork Set,Satin Brushed,2259,26.83
+2024-11-11,Berlin,Bouillon Spoon Set,Mirror Polished,1401,22.77
+2024-11-11,Berlin,Forged Steak Knives,Satin Brushed,1183,48.8
+2024-11-18,Hamburg,Solingen Chef Knife,Hammered Forged,1048,61.09
+2024-11-18,Hamburg,Damascus Santoku,Hammered Forged,414,88.54
+2024-11-18,Hamburg,Bistro Fork Set,Satin Brushed,1138,34.29
+2024-11-18,Hamburg,Bouillon Spoon Set,Mirror Polished,1204,22.55
+2024-11-18,Hamburg,Forged Steak Knives,Satin Brushed,462,64.05
+2024-11-18,Berlin,Solingen Chef Knife,Hammered Forged,796,78.04
+2024-11-18,Berlin,Damascus Santoku,Hammered Forged,524,88.3
+2024-11-18,Berlin,Bistro Fork Set,Satin Brushed,1557,34.68
+2024-11-18,Berlin,Bouillon Spoon Set,Mirror Polished,1242,29.12
+2024-11-18,Berlin,Forged Steak Knives,Satin Brushed,606,63.06
+2024-11-25,Hamburg,Solingen Chef Knife,Hammered Forged,1157,60.1
+2024-11-25,Hamburg,Damascus Santoku,Hammered Forged,613,71.69
+2024-11-25,Hamburg,Bistro Fork Set,Satin Brushed,1889,28.33
+2024-11-25,Hamburg,Bouillon Spoon Set,Mirror Polished,1360,22.84
+2024-11-25,Hamburg,Forged Steak Knives,Satin Brushed,978,49.27
+2024-11-25,Berlin,Solingen Chef Knife,Hammered Forged,1153,60.9
+2024-11-25,Berlin,Damascus Santoku,Hammered Forged,636,73.75
+2024-11-25,Berlin,Bistro Fork Set,Satin Brushed,2246,27.27
+2024-11-25,Berlin,Bouillon Spoon Set,Mirror Polished,1640,22.9
+2024-11-25,Berlin,Forged Steak Knives,Satin Brushed,1040,52.34
+2024-12-02,Hamburg,Solingen Chef Knife,Hammered Forged,676,79
+2024-12-02,Hamburg,Damascus Santoku,Hammered Forged,461,90.05
+2024-12-02,Hamburg,Bistro Fork Set,Satin Brushed,1394,34.15
+2024-12-02,Hamburg,Bouillon Spoon Set,Mirror Polished,1106,29.45
+2024-12-02,Hamburg,Forged Steak Knives,Satin Brushed,531,64.02
+2024-12-02,Berlin,Solingen Chef Knife,Hammered Forged,877,79.78
+2024-12-02,Berlin,Damascus Santoku,Hammered Forged,577,88.66
+2024-12-02,Berlin,Bistro Fork Set,Satin Brushed,2268,28.01
+2024-12-02,Berlin,Bouillon Spoon Set,Mirror Polished,1221,29.86
+2024-12-02,Berlin,Forged Steak Knives,Satin Brushed,661,64.88
+2024-12-09,Hamburg,Solingen Chef Knife,Hammered Forged,626,79.09
+2024-12-09,Hamburg,Damascus Santoku,Hammered Forged,377,90.17
+2024-12-09,Hamburg,Bistro Fork Set,Satin Brushed,2167,26.99
+2024-12-09,Hamburg,Bouillon Spoon Set,Mirror Polished,1000,29.93
+2024-12-09,Hamburg,Forged Steak Knives,Satin Brushed,578,64.22
+2024-12-09,Berlin,Solingen Chef Knife,Hammered Forged,846,78.99
+2024-12-09,Berlin,Damascus Santoku,Hammered Forged,549,89.79
+2024-12-09,Berlin,Bistro Fork Set,Satin Brushed,1483,34.06
+2024-12-09,Berlin,Bouillon Spoon Set,Mirror Polished,1320,29.29
+2024-12-09,Berlin,Forged Steak Knives,Satin Brushed,747,63.45
+2024-12-16,Hamburg,Solingen Chef Knife,Hammered Forged,758,78.42
+2024-12-16,Hamburg,Damascus Santoku,Hammered Forged,443,88.03
+2024-12-16,Hamburg,Bistro Fork Set,Satin Brushed,1305,34.64
+2024-12-16,Hamburg,Bouillon Spoon Set,Mirror Polished,937,29.59
+2024-12-16,Hamburg,Forged Steak Knives,Satin Brushed,624,63.19
+2024-12-16,Berlin,Solingen Chef Knife,Hammered Forged,791,79.2
+2024-12-16,Berlin,Damascus Santoku,Hammered Forged,473,89.78
+2024-12-16,Berlin,Bistro Fork Set,Satin Brushed,1721,34.24
+2024-12-16,Berlin,Bouillon Spoon Set,Mirror Polished,1247,29.74
+2024-12-16,Berlin,Forged Steak Knives,Satin Brushed,658,64.22
+2024-12-23,Hamburg,Solingen Chef Knife,Hammered Forged,661,79.1
+2024-12-23,Hamburg,Damascus Santoku,Hammered Forged,382,89.71
+2024-12-23,Hamburg,Bistro Fork Set,Satin Brushed,1221,33.99
+2024-12-23,Hamburg,Bouillon Spoon Set,Mirror Polished,1089,29.56
+2024-12-23,Hamburg,Forged Steak Knives,Satin Brushed,584,64.58
+2024-12-23,Berlin,Solingen Chef Knife,Hammered Forged,964,78.25
+2024-12-23,Berlin,Damascus Santoku,Hammered Forged,787,73.56
+2024-12-23,Berlin,Bistro Fork Set,Satin Brushed,1395,34.25
+2024-12-23,Berlin,Bouillon Spoon Set,Mirror Polished,1347,29.91
+2024-12-23,Berlin,Forged Steak Knives,Satin Brushed,975,53.17

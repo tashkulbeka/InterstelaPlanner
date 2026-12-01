@@ -490,10 +490,12 @@ export function parseUploadedDatasetBuffer(
   fileName: string,
   missingDataHandling: MissingDataHandling = 'interpolate',
   refRule: ReferencePriceRule = 'rolling_75th_13w',
-  promoThresholdPct = 15
+  promoThresholdPct = 15,
+  forcedDatasetId?: string,
+  existingFilters?: FilterDefinition[]
 ): CanonicalDataset {
   const wb = XLSX.read(buffer, { type: 'array', cellDates: false });
-  const datasetId = `ds-${Date.now().toString(36)}`;
+  const datasetId = forcedDatasetId ?? `ds-${Date.now().toString(36)}`;
   const cleanTitle = fileName.replace(/\.(xlsx|xls|csv)$/i, '');
 
   const sheets: Record<string, Record<string, unknown>[]> = {};
@@ -589,7 +591,7 @@ export function parseUploadedDatasetBuffer(
     );
   }
 
-  // Flat relational table
+  // Flat relational table (supports multi-column dimensions like City + Cutlery_Line + Tier)
   const volCol =
     extractedHeaders.find((h) => h.suggestedRole === 'metric_volume')?.key ??
     numCols[0]?.key;
@@ -597,138 +599,184 @@ export function parseUploadedDatasetBuffer(
     (h) => h.suggestedRole === 'metric_price' && h.key !== volCol
   )?.key;
 
-  const sampleSlice = rows.slice(0, 120);
-  let totalEmptyCells = 0;
-  const emptyCellGrid: EmptyCellMapRow[] = rawCols.map((col) => {
-    let ec = 0;
-    const cells = sampleSlice.map((r, rIdx) => {
-      const v = r[col];
-      const isEmpty = v === '' || v === null || v === undefined;
-      if (isEmpty) {
-        ec++;
-        totalEmptyCells++;
-      }
-      return {
-        colLabel: dateCol
-          ? normalizeIsoDate(r[dateCol]) ?? `Row ${rIdx + 1}`
-          : `Row ${rIdx + 1}`,
-        isEmpty,
-      };
-    });
-    return { rowLabel: col, cells, emptyCount: ec };
-  });
+  const regionCol =
+    strCols.find((c) => /city|region|hub|loc|market|zone|branch/i.test(c.key))?.key ??
+    (strCols.length >= 2 ? strCols[0].key : undefined);
+  const prodCol =
+    strCols.find(
+      (c) =>
+        c.key !== regionCol &&
+        /cutlery|product|item|line|sku|knife|article|model/i.test(c.key)
+    )?.key ??
+    strCols.find((c) => c.key !== regionCol)?.key ??
+    strCols[0]?.key;
 
-  const workingRows =
-    missingDataHandling === 'drop_rows'
-      ? rows.filter((r) =>
-          rawCols.every((c) => r[c] !== '' && r[c] !== null && r[c] !== undefined)
-        )
-      : rows;
-
-  const weekSet = new Set<string>();
-  workingRows.forEach((r) => {
+  const allWeeksSet = new Set<string>();
+  rows.forEach((r) => {
     const d = dateCol ? normalizeIsoDate(r[dateCol]) : null;
-    if (d) weekSet.add(d);
+    if (d) allWeeksSet.add(d);
   });
-  const sortedWeeks =
-    weekSet.size > 0
-      ? Array.from(weekSet).sort()
-      : Array.from({ length: Math.min(52, Math.max(12, workingRows.length)) }, (_, i) =>
-          addWeeksIso('2022-01-03', i)
+  const allSortedWeeks =
+    allWeeksSet.size > 0
+      ? Array.from(allWeeksSet).sort()
+      : Array.from({ length: Math.min(52, Math.max(12, rows.length)) }, (_, i) =>
+          addWeeksIso('2023-07-03', i)
         );
-  const wkMap = new Map(sortedWeeks.map((w, i) => [w, i]));
+  const allWkMap = new Map(allSortedWeeks.map((w, i) => [w, i]));
 
-  const primaryEntityCol = strCols[0]?.key;
-  const groups = new Map<
+  const rawGroups = new Map<
     string,
     {
+      region: string;
+      product: string;
       attrs: Record<string, string>;
       sales: (number | null)[];
       prices: (number | null)[];
     }
   >();
 
-  workingRows.forEach((r, idx) => {
+  rows.forEach((r, idx) => {
     const wk =
       (dateCol ? normalizeIsoDate(r[dateCol]) : null) ??
-      sortedWeeks[idx % sortedWeeks.length];
-    const wIdx = wkMap.get(wk) ?? 0;
-    const entId = primaryEntityCol
-      ? String(r[primaryEntityCol] || 'Series 1').trim()
-      : 'All Data';
+      allSortedWeeks[idx % allSortedWeeks.length];
+    const wIdx = allWkMap.get(wk) ?? 0;
 
-    if (!groups.has(entId)) {
-      const attrs: Record<string, string> = { entity: entId };
+    const regVal = regionCol
+      ? String(r[regionCol] || 'Unspecified').trim() || 'Unspecified'
+      : 'All Locations';
+    const prodVal = prodCol
+      ? String(r[prodCol] || 'Item').trim() || 'Item'
+      : 'All Items';
+    const entId =
+      regionCol && prodCol && regionCol !== prodCol
+        ? `${regVal} · ${prodVal}`
+        : prodVal;
+
+    if (!rawGroups.has(entId)) {
+      const attrs: Record<string, string> = {
+        entity: entId,
+        region: regVal,
+        product: prodVal,
+      };
       strCols.forEach((sc) => {
         attrs[sc.key] = String(r[sc.key] || 'Unspecified').trim() || 'Unspecified';
       });
-      groups.set(entId, {
+      rawGroups.set(entId, {
+        region: regVal,
+        product: prodVal,
         attrs,
-        sales: new Array(sortedWeeks.length).fill(null),
-        prices: new Array(sortedWeeks.length).fill(null),
+        sales: new Array(allSortedWeeks.length).fill(null),
+        prices: new Array(allSortedWeeks.length).fill(null),
       });
     }
-    const g = groups.get(entId)!;
-    const vNum = volCol && r[volCol] !== '' ? Number(r[volCol]) : NaN;
-    if (Number.isFinite(vNum)) {
-      g.sales[wIdx] = (g.sales[wIdx] ?? 0) + vNum;
+
+    const g = rawGroups.get(entId)!;
+    const rawV = volCol ? r[volCol] : '';
+    const vStr = rawV === null || rawV === undefined ? '' : String(rawV).trim();
+    if (vStr !== '' && Number.isFinite(Number(vStr))) {
+      g.sales[wIdx] = (g.sales[wIdx] ?? 0) + Number(vStr);
     }
-    if (priceCol && r[priceCol] !== '') {
-      const pNum = Number(r[priceCol]);
-      if (Number.isFinite(pNum)) g.prices[wIdx] = pNum;
+
+    if (priceCol) {
+      const rawP = r[priceCol];
+      const pStr = rawP === null || rawP === undefined ? '' : String(rawP).trim();
+      if (pStr !== '' && Number.isFinite(Number(pStr))) {
+        g.prices[wIdx] = Number(pStr);
+      }
     }
   });
 
+  // Build crisp Series × Week Empty-Cell Grid Map BEFORE cleaning
+  let totalEmptyCells = 0;
+  const groupEntries = Array.from(rawGroups.entries()).slice(0, 50);
+  const emptyCellGrid: EmptyCellMapRow[] = groupEntries.map(([entId, g]) => {
+    let ec = 0;
+    const cells = allSortedWeeks.map((wk, wIdx) => {
+      const missingSale = g.sales[wIdx] === null;
+      const missingPrice = priceCol ? g.prices[wIdx] === null : false;
+      const isEmpty = missingSale || missingPrice;
+      if (isEmpty) {
+        ec++;
+        totalEmptyCells++;
+      }
+      return { colLabel: wk, isEmpty };
+    });
+    return { rowLabel: entId, cells, emptyCount: ec };
+  });
+
+  let keptWeekIndices = allSortedWeeks.map((_, i) => i);
+  if (missingDataHandling === 'drop_rows') {
+    const complete = keptWeekIndices.filter((wIdx) =>
+      groupEntries.every(
+        ([, g]) =>
+          g.sales[wIdx] !== null && (!priceCol || g.prices[wIdx] !== null)
+      )
+    );
+    if (complete.length >= 8) keptWeekIndices = complete;
+  }
+
+  const sortedWeeks = keptWeekIndices.map((i) => allSortedWeeks[i]);
   const entities: CanonicalEntity[] = [];
   const observationsByEntity: Record<string, WeeklyObservation[]> = {};
 
-  Array.from(groups.entries())
-    .slice(0, 50)
-    .forEach(([entId, g]) => {
-      const sClean = cleanNumericSeries(g.sales, missingDataHandling, 0);
-      const pClean = cleanNumericSeries(g.prices, missingDataHandling, 25);
-      const refP = computeReferencePrices(pClean, refRule);
+  groupEntries.forEach(([entId, g]) => {
+    const sRaw = keptWeekIndices.map((i) => g.sales[i]);
+    const pRaw = keptWeekIndices.map((i) => (priceCol ? g.prices[i] : 35));
+    const sClean = cleanNumericSeries(sRaw, missingDataHandling, 0);
+    const pClean = cleanNumericSeries(pRaw, missingDataHandling, 35);
+    const refP = computeReferencePrices(pClean, refRule);
 
-      entities.push({
-        id: entId,
-        label: entId,
-        region: g.attrs[strCols[1]?.key ?? ''] || 'All',
-        product: entId,
-        demandClass: 'Steady',
-        attributes: g.attrs,
-        activeWeeks: sortedWeeks.length,
-        emptyCellsCount: g.sales.filter((x) => x === null).length,
-        cv: 0.25,
-      });
+    const mean = sClean.reduce((a, b) => a + b, 0) / Math.max(1, sClean.length);
+    const std = Math.sqrt(
+      sClean.reduce((a, b) => a + Math.pow(b - mean, 2), 0) /
+        Math.max(1, sClean.length - 1)
+    );
+    const cv = mean > 0 ? std / mean : 0.2;
+    const emptyRow = emptyCellGrid.find((er) => er.rowLabel === entId);
 
-      observationsByEntity[entId] = sortedWeeks.map((wk, idx) => ({
+    entities.push({
+      id: entId,
+      label: entId,
+      region: g.region,
+      product: g.product,
+      demandClass: cv >= 0.55 ? 'Volatile' : 'Steady',
+      attributes: g.attrs,
+      activeWeeks: sortedWeeks.length,
+      emptyCellsCount: emptyRow?.emptyCount ?? 0,
+      cv,
+    });
+
+    observationsByEntity[entId] = sortedWeeks.map((wk, idx) => {
+      const sVal = Math.max(0, sClean[idx]);
+      const pVal = Math.max(0.01, pClean[idx]);
+      const rVal = Math.max(0.01, refP[idx]);
+      const disc = rVal > 0 ? Math.max(0, ((rVal - pVal) / rVal) * 100) : 0;
+      return {
         week: wk,
         weekIndex: idx,
         weekOfYear: getIsoWeek(wk),
         isHistorical: true,
-        rawSales: g.sales[idx],
-        rawPrice: g.prices[idx],
-        cleanSales: Math.max(0, sClean[idx]),
-        imputedPrice: Math.max(0.01, pClean[idx]),
-        wasEmptyCell: g.sales[idx] === null,
-        regularPrice: Math.max(0.01, refP[idx]),
-        discountPct:
-          refP[idx] > 0
-            ? Math.max(0, ((refP[idx] - pClean[idx]) / refP[idx]) * 100)
-            : 0,
-        isPromo: false,
+        rawSales: sRaw[idx],
+        rawPrice: pRaw[idx],
+        cleanSales: sVal,
+        imputedPrice: pVal,
+        wasEmptyCell: sRaw[idx] === null || (Boolean(priceCol) && pRaw[idx] === null),
+        regularPrice: rVal,
+        discountPct: disc,
+        isPromo: sVal > 0 && disc >= promoThresholdPct,
         seasonEvent: getSeasonEvent(wk),
-      }));
+      };
     });
+  });
 
-  const lastWk = sortedWeeks[sortedWeeks.length - 1] ?? '2022-04-04';
+  const lastWk = sortedWeeks[sortedWeeks.length - 1] ?? '2024-12-23';
   const extended52Weeks = Array.from({ length: 52 }, (_, i) => addWeeksIso(lastWk, i + 1));
 
   const dynamicFilters: FilterDefinition[] = strCols.map((sc) => ({
     id: `flt-${datasetId}-${sc.key}`,
     datasetId,
     fieldKey: sc.key,
-    label: sc.originalName,
+    label: sc.originalName.replace(/_/g, ' '),
     sourceHeaders: [sc.key],
     role: 'dimension',
     controlType: 'multi_checkbox',
@@ -739,20 +787,18 @@ export function parseUploadedDatasetBuffer(
     updatedAt: new Date().toISOString(),
   }));
 
-  if (dynamicFilters.length === 0) {
-    dynamicFilters.push({
-      id: `flt-${datasetId}-entity`,
-      datasetId,
-      fieldKey: 'entity',
-      label: 'Entity',
-      sourceHeaders: [rawCols[0] ?? 'Entity'],
-      role: 'entity',
-      controlType: 'multi_checkbox',
-      enabled: true,
-      options: entities.map((e) => e.id),
-      updatedAt: new Date().toISOString(),
-    });
-  }
+  dynamicFilters.push({
+    id: `flt-${datasetId}-entity`,
+    datasetId,
+    fieldKey: 'entity',
+    label: 'Series',
+    sourceHeaders: [regionCol, prodCol].filter((x): x is string => Boolean(x)),
+    role: 'entity',
+    controlType: 'multi_checkbox',
+    enabled: true,
+    options: entities.map((e) => e.id),
+    updatedAt: new Date().toISOString(),
+  });
 
   return {
     id: datasetId,
@@ -768,6 +814,7 @@ export function parseUploadedDatasetBuffer(
     emptyCellGrid,
     totalEmptyCells,
     remainingEmptyCellsAfterClean: 0,
-    filterDefinitions: dynamicFilters,
+    filterDefinitions:
+      existingFilters && existingFilters.length > 0 ? existingFilters : dynamicFilters,
   };
 }

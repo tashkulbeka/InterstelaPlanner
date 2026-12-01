@@ -2,10 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { Check, Download, RefreshCw, Upload } from 'lucide-react';
-import {
-  buildDefaultDataset,
-  parseUploadedDatasetBuffer,
-} from '@/lib/datasetEngine';
+import { parseUploadedDatasetBuffer } from '@/lib/datasetEngine';
 import type { CanonicalDataset, PlannerRuntimeSettings } from '@/types/studio';
 
 interface AdminDatasetsPageProps {
@@ -13,7 +10,7 @@ interface AdminDatasetsPageProps {
   datasets: CanonicalDataset[];
   settings: PlannerRuntimeSettings;
   onSelectDataset: (id: string) => void;
-  onRegisterDataset: (ds: CanonicalDataset) => void;
+  onRegisterDataset: (ds: CanonicalDataset, rawFile?: { buffer: ArrayBuffer; fileName: string }) => void;
   onSync: () => Promise<void>;
   onImportConfiguration: (file: File) => Promise<void>;
 }
@@ -43,7 +40,7 @@ export function AdminDatasetsPage({
         settings.referencePriceRule,
         settings.promoThresholdPct
       );
-      onRegisterDataset(parsed);
+      onRegisterDataset(parsed, { buffer: buf, fileName: file.name });
     } catch (e) {
       setUploadErr(e instanceof Error ? e.message : 'Failed to parse file.');
     }
@@ -152,23 +149,50 @@ export function AdminDatasetsPage({
 
       {/* Active Datasets List */}
       <div className="rounded-2xl border border-border bg-surface p-6 shadow-panel space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">Available Datasets</h2>
-          <button
-            type="button"
-            onClick={() =>
-              onRegisterDataset(
-                buildDefaultDataset(
-                  settings.missingDataHandling,
-                  settings.referencePriceRule,
-                  settings.promoThresholdPct
-                )
-              )
-            }
-            className="text-xs font-medium text-accent hover:underline"
-          >
-            Reset default dataset
-          </button>
+          <div className="flex items-center gap-3 text-xs">
+            <a
+              href="/samples/hamburg_berlin_cutlery.xlsx"
+              download="hamburg_berlin_cutlery.xlsx"
+              className="font-medium text-accent hover:underline"
+            >
+              Download Hamburg & Berlin Test (.xlsx)
+            </a>
+            <span className="text-border-strong">·</span>
+            <a
+              href="/samples/hamburg_berlin_cutlery.csv"
+              download="hamburg_berlin_cutlery.csv"
+              className="font-medium text-accent hover:underline"
+            >
+              Download Test (.csv)
+            </a>
+            <span className="text-border-strong">·</span>
+            <button
+              type="button"
+              onClick={async () => {
+                const resp = await fetch('/samples/hamburg_berlin_cutlery.csv');
+                if (resp.ok) {
+                  const buf = await resp.arrayBuffer();
+                  const parsed = parseUploadedDatasetBuffer(
+                    buf,
+                    'Hamburg & Berlin — Cutlery Collection.csv',
+                    settings.missingDataHandling,
+                    settings.referencePriceRule,
+                    settings.promoThresholdPct,
+                    'hamburg-berlin-cutlery'
+                  );
+                  onRegisterDataset(parsed, {
+                    buffer: buf,
+                    fileName: 'Hamburg & Berlin — Cutlery Collection.csv',
+                  });
+                }
+              }}
+              className="font-semibold text-accent hover:underline cursor-pointer"
+            >
+              Load Hamburg & Berlin Cutlery
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
