@@ -2,165 +2,212 @@ import type { WidgetConfig } from '@/types/studio';
 
 export const GRID_COLS = 12;
 export const ROW_PITCH_PX = 40; // 2 dots on the 20px dot grid = 40px vertical step
-export const CARD_INSET_PX = 7; // 14px crisp gap between magnetized cards
+export const CARD_INSET_PX = 7; // 14px crisp gap between packed cards
 
 export interface GridBox {
-  x: number; // 0..11
-  y: number; // 0..N
-  w: number; // 2..12
-  h: number; // 3..20
+  x: number; // 0..11 derived sequentially from 1D list order
+  y: number; // 0..N derived sequentially from 1D list order
+  w: number; // 2..12 column span
+  h: number; // 3..20 row span (40px per row)
 }
 
-export function boxesOverlap(a: GridBox, b: GridBox): boolean {
-  return (
-    a.x < b.x + b.w &&
-    a.x + a.w > b.x &&
-    a.y < b.y + b.h &&
-    a.y + a.h > b.y
-  );
+export interface PackedSlot extends GridBox {
+  id: string;
+  index: number; // 0..N-1 index in the 1D flat array
 }
 
 /**
- * Ensures every widget in a view has valid, non-overlapping 2D (gridX, gridY, gridW, gridH) coordinates.
+ * Pure 1D -> 2D Apple Home Screen Contiguous Auto-Packer:
+ * Maps a flat ordered array `[item1, item2, item3, ...]` strictly sequentially
+ * from top-left `(0, 0)` to bottom-right across the 12-column grid with ZERO
+ * arbitrary `(x, y)` coordinates stored and ZERO empty gaps allowed before items.
  */
-export function normalizeWidgetsGrid(widgets: WidgetConfig[]): WidgetConfig[] {
-  const placed: GridBox[] = [];
+export function computeContiguousPack(
+  widgets: WidgetConfig[],
+  sizeOverrides?: Record<string, { w: number; h: number }>
+): {
+  packedWidgets: WidgetConfig[];
+  slotsById: Record<string, PackedSlot>;
+  orderedSlots: PackedSlot[];
+  totalRows: number;
+} {
   let cursorX = 0;
   let cursorY = 0;
   let rowMaxH = 0;
 
-  return widgets.map((w) => {
-    const gw = Math.min(GRID_COLS, Math.max(2, Math.round(w.gridW ?? w.span ?? 6)));
-    const defaultRows = w.vizType === 'kpi' ? 4 : Math.round((w.height || 320) / ROW_PITCH_PX);
-    const gh = Math.min(20, Math.max(3, Math.round(w.gridH ?? defaultRows)));
+  const slotsById: Record<string, PackedSlot> = {};
+  const orderedSlots: PackedSlot[] = [];
 
-    if (
-      w.gridX !== undefined &&
-      w.gridY !== undefined &&
-      Number.isFinite(w.gridX) &&
-      Number.isFinite(w.gridY)
-    ) {
-      const clampedX = Math.max(0, Math.min(GRID_COLS - gw, Math.round(w.gridX)));
-      let candY = Math.max(0, Math.round(w.gridY));
-      while (placed.some((p) => boxesOverlap(p, { x: clampedX, y: candY, w: gw, h: gh }))) {
-        candY++;
-      }
-      const box = { x: clampedX, y: candY, w: gw, h: gh };
-      placed.push(box);
-      return {
-        ...w,
-        span: gw,
-        height: gh * ROW_PITCH_PX,
-        gridX: box.x,
-        gridY: box.y,
-        gridW: box.w,
-        gridH: box.h,
-      };
-    }
+  const packedWidgets = widgets.map((w, index) => {
+    const ov = sizeOverrides?.[w.id];
+    const defaultRows =
+      w.vizType === 'kpi' ? 4 : Math.round((w.height || 320) / ROW_PITCH_PX);
+    const gw = Math.min(
+      GRID_COLS,
+      Math.max(2, Math.round(ov?.w ?? w.gridW ?? w.span ?? 6))
+    );
+    const gh = Math.min(
+      20,
+      Math.max(3, Math.round(ov?.h ?? w.gridH ?? defaultRows))
+    );
 
+    // Wrap to the very next contiguous row if the block exceeds remaining columns in the current row
     if (cursorX + gw > GRID_COLS) {
       cursorX = 0;
       cursorY += rowMaxH;
       rowMaxH = 0;
     }
 
-    let candY = cursorY;
-    while (placed.some((p) => boxesOverlap(p, { x: cursorX, y: candY, w: gw, h: gh }))) {
-      candY++;
-    }
+    const slot: PackedSlot = {
+      id: w.id,
+      index,
+      x: cursorX,
+      y: cursorY,
+      w: gw,
+      h: gh,
+    };
 
-    const box = { x: cursorX, y: candY, w: gw, h: gh };
-    placed.push(box);
+    slotsById[w.id] = slot;
+    orderedSlots.push(slot);
 
     cursorX += gw;
     rowMaxH = Math.max(rowMaxH, gh);
 
+    // Strip any persisted (gridX, gridY) coordinates so the 1D array order is the sole source of truth,
+    // while exposing derived (gridX, gridY) in memory for rendering.
     return {
       ...w,
       span: gw,
       height: gh * ROW_PITCH_PX,
-      gridX: box.x,
-      gridY: box.y,
-      gridW: box.w,
-      gridH: box.h,
+      gridW: gw,
+      gridH: gh,
+      gridX: slot.x,
+      gridY: slot.y,
     };
+  });
+
+  const totalRows = cursorY + rowMaxH;
+  return { packedWidgets, slotsById, orderedSlots, totalRows };
+}
+
+/**
+ * Strips any stored `(gridX, gridY)` coordinates from a widget list when saving to state/backend,
+ * guaranteeing a pure 1D array `[item1, item2, ...]` with only `span`/`gridW` and `height`/`gridH`.
+ */
+export function strip2DCoordinates(widgets: WidgetConfig[]): WidgetConfig[] {
+  return widgets.map((w) => {
+    const clean = { ...w };
+    delete clean.gridX;
+    delete clean.gridY;
+    return clean;
   });
 }
 
 /**
- * Finds the nearest available non-overlapping grid slot `(x, y)` around `(desiredX, desiredY)`
- * for a block of size `(w, h)`, or resolves layout by pushing lower colliding blocks down smoothly.
+ * Backwards-compatible alias used by read-mode dashboard: always packs the 1D array contiguously.
  */
-export function resolveMagneticPlacement(
-  widgets: WidgetConfig[],
-  activeId: string,
-  targetBox: GridBox
-): { snappedBox: GridBox; resolvedWidgets: WidgetConfig[] } {
-  const clampedW = Math.min(GRID_COLS, Math.max(2, Math.round(targetBox.w)));
-  const clampedH = Math.min(20, Math.max(3, Math.round(targetBox.h)));
-  const clampedX = Math.max(0, Math.min(GRID_COLS - clampedW, Math.round(targetBox.x)));
-  const clampedY = Math.max(0, Math.round(targetBox.y));
+export function normalizeWidgetsGrid(widgets: WidgetConfig[]): WidgetConfig[] {
+  return computeContiguousPack(widgets).packedWidgets;
+}
 
-  const others = widgets
-    .filter((w) => w.id !== activeId)
-    .map((w) => ({
-      id: w.id,
-      x: w.gridX ?? 0,
-      y: w.gridY ?? 0,
-      w: w.gridW ?? w.span ?? 6,
-      h: w.gridH ?? 8,
-    }));
+/**
+ * Reorders a flat 1D array by moving `fromIndex` to `toIndex`, shifting intermediate items cleanly.
+ */
+export function reorder1DList<T>(
+  list: T[],
+  fromIndex: number,
+  toIndex: number
+): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    fromIndex >= list.length ||
+    list.length <= 1
+  ) {
+    return list;
+  }
+  const clampedTo = Math.max(0, Math.min(list.length - 1, toIndex));
+  if (fromIndex === clampedTo) return list;
+  const next = [...list];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(clampedTo, 0, moved);
+  return next;
+}
 
-  // First check if a nearby open slot within 2 cells exists on the same/adjacent row so it "flies to the next available place"
-  let bestFree: { x: number; y: number; dist: number } | null = null;
-  for (let dy = -2; dy <= 3; dy++) {
-    const cy = clampedY + dy;
-    if (cy < 0) continue;
-    for (let cx = 0; cx <= GRID_COLS - clampedW; cx++) {
-      const cand: GridBox = { x: cx, y: cy, w: clampedW, h: clampedH };
-      const collides = others.some((o) => boxesOverlap(cand, o));
-      if (!collides) {
-        const dist = Math.hypot(cx - clampedX, (cy - clampedY) * 1.15);
-        if (dist <= 3.2 && (!bestFree || dist < bestFree.dist)) {
-          bestFree = { x: cx, y: cy, dist };
-        }
-      }
+/**
+ * Computes the live insertion index `0 .. N - 1` (or `0 .. N` when inserting a brand-new item from the palette)
+ * from the dragged pointer/card center `(centerX, centerY)` against the currently packed slots:
+ * - If dragged past the bottom of all items (or past the right edge of the final row into empty space),
+ *   returns the end of the list so the item snaps smoothly into the very next available contiguous slot!
+ * - Otherwise finds the row band containing `centerY` and picks the slot along that row in reading order.
+ */
+export function computeLiveInsertionIndex(
+  orderedSlots: PackedSlot[],
+  centerX: number,
+  centerY: number,
+  colPitch: number,
+  allowAppendAtEnd = false
+): number {
+  const n = orderedSlots.length;
+  if (n === 0) return 0;
+
+  const maxIndex = allowAppendAtEnd ? n : n - 1;
+
+  // Group slots into contiguous row bands by their `y` coordinate
+  const rowBands: { y: number; maxBottom: number; slots: PackedSlot[] }[] = [];
+  for (const s of orderedSlots) {
+    const existing = rowBands[rowBands.length - 1];
+    if (existing && existing.y === s.y) {
+      existing.slots.push(s);
+      existing.maxBottom = Math.max(existing.maxBottom, (s.y + s.h) * ROW_PITCH_PX);
+    } else {
+      rowBands.push({
+        y: s.y,
+        maxBottom: (s.y + s.h) * ROW_PITCH_PX,
+        slots: [s],
+      });
     }
   }
 
-  const finalActive: GridBox = bestFree
-    ? { x: bestFree.x, y: bestFree.y, w: clampedW, h: clampedH }
-    : { x: clampedX, y: clampedY, w: clampedW, h: clampedH };
-
-  // Resolve any remaining vertical collisions by pushing overlapping neighbors downward smoothly
-  const placedMap = new Map<string, GridBox>();
-  placedMap.set(activeId, finalActive);
-
-  const sortedOthers = [...others].sort((a, b) => a.y - b.y || a.x - b.x);
-  for (const item of sortedOthers) {
-    let ny = item.y;
-    while (
-      Array.from(placedMap.values()).some((p) =>
-        boxesOverlap(p, { x: item.x, y: ny, w: item.w, h: item.h })
-      )
-    ) {
-      ny++;
-    }
-    placedMap.set(item.id, { x: item.x, y: ny, w: item.w, h: item.h });
+  const firstBand = rowBands[0];
+  if (centerY < firstBand.y * ROW_PITCH_PX) {
+    return 0;
   }
 
-  const resolvedWidgets = widgets.map((w) => {
-    const b = placedMap.get(w.id)!;
-    return {
-      ...w,
-      span: b.w,
-      height: b.h * ROW_PITCH_PX,
-      gridX: b.x,
-      gridY: b.y,
-      gridW: b.w,
-      gridH: b.h,
-    };
-  });
+  const lastBand = rowBands[rowBands.length - 1];
+  // Dropped/dragged below the last row -> snap to very next available contiguous slot at the end!
+  if (centerY > lastBand.maxBottom + ROW_PITCH_PX * 0.35) {
+    return maxIndex;
+  }
 
-  return { snappedBox: finalActive, resolvedWidgets };
+  // Find the matching or closest vertical row band
+  let activeBand = lastBand;
+  for (const band of rowBands) {
+    const topPx = band.y * ROW_PITCH_PX;
+    if (centerY >= topPx && centerY <= band.maxBottom) {
+      activeBand = band;
+      break;
+    }
+    if (centerY < topPx) {
+      activeBand = band;
+      break;
+    }
+  }
+
+  // Check if pointer is in empty space to the right of the last item on the final row band
+  const bandLast = activeBand.slots[activeBand.slots.length - 1];
+  const bandRightEdgePx = (bandLast.x + bandLast.w) * colPitch;
+  if (activeBand === lastBand && centerX > bandRightEdgePx + colPitch * 0.35) {
+    return maxIndex;
+  }
+
+  // Within the row band, compare centerX against each slot's horizontal midpoint
+  for (const slot of activeBand.slots) {
+    const slotMidX = (slot.x + slot.w * 0.55) * colPitch;
+    if (centerX <= slotMidX) {
+      return slot.index;
+    }
+  }
+
+  return Math.min(maxIndex, bandLast.index + (allowAppendAtEnd ? 1 : 0));
 }

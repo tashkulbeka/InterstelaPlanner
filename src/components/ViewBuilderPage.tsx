@@ -20,10 +20,11 @@ import { getFullModelCatalog } from '@/lib/analyticsEngine';
 import {
   CARD_INSET_PX,
   GRID_COLS,
-  GridBox,
   ROW_PITCH_PX,
-  normalizeWidgetsGrid,
-  resolveMagneticPlacement,
+  computeContiguousPack,
+  computeLiveInsertionIndex,
+  reorder1DList,
+  strip2DCoordinates,
 } from '@/lib/gridLayout';
 import { DateHorizonControl } from '@/components/DateHorizonControl';
 import { MultiCheckboxDropdown } from '@/components/MultiCheckboxDropdown';
@@ -213,7 +214,9 @@ interface ActiveInteraction {
   curTopPx: number;
   curWidthPx: number;
   curHeightPx: number;
-  previewSnap: GridBox;
+  liveW: number;
+  liveH: number;
+  liveIndex: number;
 }
 
 interface ViewBuilderPageProps {
@@ -245,22 +248,42 @@ export function ViewBuilderPage({
   onSaveAndExit,
   onCancel,
 }: ViewBuilderPageProps) {
-  const normalizedWidgets = useMemo(
-    () => normalizeWidgetsGrid(draftView.widgets),
+  // Pure 1D -> 2D Contiguous Auto-Packing (with real-time live reflow during drag/resize)
+  const basePack = useMemo(
+    () => computeContiguousPack(draftView.widgets),
     [draftView.widgets]
   );
+
+  const [selectedWidgetId, setSelectedWidgetId] = useState<string>(
+    basePack.packedWidgets[0]?.id ?? ''
+  );
+  const [addFilterOpen, setAddFilterOpen] = useState(false);
+  const [canvasDragOver, setCanvasDragOver] = useState(false);
+  const [palettePreviewIdx, setPalettePreviewIdx] = useState<number | null>(null);
+  const [interaction, setInteraction] = useState<ActiveInteraction | null>(null);
+
+  // Live reflowed 1D array while dragging/resizing -> surrounding cards slide out of the way in real time!
+  const livePack = useMemo(() => {
+    if (!interaction) return basePack;
+    const fromIdx = draftView.widgets.findIndex(
+      (w) => w.id === interaction.widgetId
+    );
+    const reordered =
+      interaction.mode === 'move' && fromIdx >= 0
+        ? reorder1DList(draftView.widgets, fromIdx, interaction.liveIndex)
+        : draftView.widgets;
+
+    return computeContiguousPack(reordered, {
+      [interaction.widgetId]: { w: interaction.liveW, h: interaction.liveH },
+    });
+  }, [basePack, draftView.widgets, interaction]);
+
+  const normalizedWidgets = livePack.packedWidgets;
 
   const fullCatalog = useMemo(
     () => getFullModelCatalog(settings.customModels),
     [settings.customModels]
   );
-
-  const [selectedWidgetId, setSelectedWidgetId] = useState<string>(
-    normalizedWidgets[0]?.id ?? ''
-  );
-  const [addFilterOpen, setAddFilterOpen] = useState(false);
-  const [canvasDragOver, setCanvasDragOver] = useState(false);
-  const [interaction, setInteraction] = useState<ActiveInteraction | null>(null);
 
   const canvasInnerRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState<number>(1040);
@@ -297,14 +320,17 @@ export function ViewBuilderPage({
   );
 
   const patchDraft = (patch: Partial<SavedView>) => {
+    const nextPatch = patch.widgets
+      ? { ...patch, widgets: strip2DCoordinates(patch.widgets) }
+      : patch;
     onChangeDraft({
       ...draftView,
-      ...patch,
+      ...nextPatch,
       updatedAt: new Date().toISOString(),
     });
   };
 
-  // Global 60fps Pointer Move / Release for Free Drag & Magnetic Snap
+  // Global 60fps Pointer Move / Release for Apple Home Screen Live Reflow & Spring Snap
   useEffect(() => {
     if (!interaction) return;
 
@@ -316,20 +342,51 @@ export function ViewBuilderPage({
       let nextTop = interaction.origTopPx;
       let nextWidth = interaction.origWidthPx;
       let nextHeight = interaction.origHeightPx;
+      let nextLiveW = interaction.liveW;
+      let nextLiveH = interaction.liveH;
+      let nextLiveIndex = interaction.liveIndex;
 
       if (interaction.mode === 'move') {
         nextLeft = Math.max(
-          0,
-          Math.min(canvasWidth - interaction.origWidthPx, interaction.origLeftPx + dx)
+          -colPitch * 0.5,
+          Math.min(
+            canvasWidth - interaction.origWidthPx * 0.4,
+            interaction.origLeftPx + dx
+          )
         );
-        nextTop = Math.max(0, interaction.origTopPx + dy);
+        nextTop = Math.max(-ROW_PITCH_PX * 0.5, interaction.origTopPx + dy);
+
+        // Pointer position inside canvas determines the live 1D insertion index
+        let ptrX = nextLeft + nextWidth * 0.5;
+        let ptrY = nextTop + Math.min(72, nextHeight * 0.35);
+        if (canvasInnerRef.current) {
+          const rect = canvasInnerRef.current.getBoundingClientRect();
+          ptrX = e.clientX - rect.left;
+          ptrY = e.clientY - rect.top;
+        }
+
+        const candidateIdx = computeLiveInsertionIndex(
+          livePack.orderedSlots,
+          ptrX,
+          ptrY,
+          colPitch,
+          false
+        );
+        nextLiveIndex = candidateIdx;
       } else {
         if (interaction.mode === 'resize-e' || interaction.mode === 'resize-se') {
           nextWidth = Math.max(
             colPitch * 2 - CARD_INSET_PX * 2,
             Math.min(
-              canvasWidth - interaction.origLeftPx - CARD_INSET_PX * 2,
+              canvasWidth - CARD_INSET_PX * 2,
               interaction.origWidthPx + dx
+            )
+          );
+          nextLiveW = Math.max(
+            2,
+            Math.min(
+              GRID_COLS,
+              Math.round((nextWidth + CARD_INSET_PX * 2) / Math.max(1, colPitch))
             )
           );
         }
@@ -338,30 +395,12 @@ export function ViewBuilderPage({
             ROW_PITCH_PX * 3 - CARD_INSET_PX * 2,
             Math.min(ROW_PITCH_PX * 20, interaction.origHeightPx + dy)
           );
+          nextLiveH = Math.max(
+            3,
+            Math.min(20, Math.round((nextHeight + CARD_INSET_PX * 2) / ROW_PITCH_PX))
+          );
         }
       }
-
-      const rawGridX = Math.round(nextLeft / Math.max(1, colPitch));
-      const rawGridY = Math.round(nextTop / ROW_PITCH_PX);
-      const rawGridW = Math.max(
-        2,
-        Math.min(GRID_COLS, Math.round((nextWidth + CARD_INSET_PX * 2) / Math.max(1, colPitch)))
-      );
-      const rawGridH = Math.max(
-        3,
-        Math.min(20, Math.round((nextHeight + CARD_INSET_PX * 2) / ROW_PITCH_PX))
-      );
-
-      const { snappedBox } = resolveMagneticPlacement(
-        normalizedWidgets,
-        interaction.widgetId,
-        {
-          x: rawGridX,
-          y: rawGridY,
-          w: rawGridW,
-          h: rawGridH,
-        }
-      );
 
       setInteraction((prev) =>
         prev
@@ -371,19 +410,35 @@ export function ViewBuilderPage({
               curTopPx: nextTop,
               curWidthPx: nextWidth,
               curHeightPx: nextHeight,
-              previewSnap: snappedBox,
+              liveW: nextLiveW,
+              liveH: nextLiveH,
+              liveIndex: nextLiveIndex,
             }
           : null
       );
     };
 
     const handleUp = () => {
-      const { resolvedWidgets } = resolveMagneticPlacement(
-        normalizedWidgets,
-        interaction.widgetId,
-        interaction.previewSnap
+      // Commit the pure 1D array order & updated spans; clearing `interaction` triggers
+      // the Apple spring transition from `(curLeftPx, curTopPx)` into the contiguous slot!
+      const fromIdx = draftView.widgets.findIndex(
+        (w) => w.id === interaction.widgetId
       );
-      patchDraft({ widgets: resolvedWidgets });
+      let nextList = draftView.widgets.map((w) =>
+        w.id === interaction.widgetId
+          ? {
+              ...w,
+              span: interaction.liveW,
+              gridW: interaction.liveW,
+              gridH: interaction.liveH,
+              height: interaction.liveH * ROW_PITCH_PX,
+            }
+          : w
+      );
+      if (interaction.mode === 'move' && fromIdx >= 0) {
+        nextList = reorder1DList(nextList, fromIdx, interaction.liveIndex);
+      }
+      patchDraft({ widgets: strip2DCoordinates(nextList) });
       setInteraction(null);
     };
 
@@ -400,7 +455,6 @@ export function ViewBuilderPage({
     mode: ActiveInteraction['mode'],
     e: React.PointerEvent
   ) => {
-    // Ignore clicks on buttons, inputs, or selects inside header
     if (
       mode === 'move' &&
       (e.target as HTMLElement).closest('button, input, select, a')
@@ -412,10 +466,12 @@ export function ViewBuilderPage({
 
     setSelectedWidgetId(w.id);
 
-    const gx = w.gridX ?? 0;
-    const gy = w.gridY ?? 0;
-    const gw = w.gridW ?? w.span ?? 6;
-    const gh = w.gridH ?? 8;
+    const slot = basePack.slotsById[w.id];
+    const gx = slot?.x ?? 0;
+    const gy = slot?.y ?? 0;
+    const gw = slot?.w ?? w.gridW ?? w.span ?? 6;
+    const gh = slot?.h ?? w.gridH ?? 8;
+    const startIdx = slot?.index ?? 0;
 
     const leftPx = gx * colPitch + CARD_INSET_PX;
     const topPx = gy * ROW_PITCH_PX + CARD_INSET_PX;
@@ -435,7 +491,9 @@ export function ViewBuilderPage({
       curTopPx: topPx,
       curWidthPx: widthPx,
       curHeightPx: heightPx,
-      previewSnap: { x: gx, y: gy, w: gw, h: gh },
+      liveW: gw,
+      liveH: gh,
+      liveIndex: startIdx,
     });
   };
 
@@ -447,27 +505,12 @@ export function ViewBuilderPage({
       .toString(36)
       .slice(2, 5)}`;
 
-    let desiredX = 0;
-    let desiredY =
-      normalizedWidgets.reduce(
-        (m, w) => Math.max(m, (w.gridY ?? 0) + (w.gridH ?? 8)),
-        0
-      );
-
-    if (dropPos && canvasInnerRef.current) {
-      const rect = canvasInnerRef.current.getBoundingClientRect();
-      desiredX = Math.floor((dropPos.clientX - rect.left) / Math.max(1, colPitch));
-      desiredY = Math.max(0, Math.floor((dropPos.clientY - rect.top) / ROW_PITCH_PX));
-    }
-
     const baseWidget: WidgetConfig = {
       id,
       title: tpl.label,
       vizType: tpl.type,
       span: tpl.defaultW,
       height: tpl.defaultH * ROW_PITCH_PX,
-      gridX: 0,
-      gridY: desiredY,
       gridW: tpl.defaultW,
       gridH: tpl.defaultH,
       xAxis: tpl.defaultX,
@@ -482,46 +525,39 @@ export function ViewBuilderPage({
       histogramBins: 12,
     };
 
-    const { resolvedWidgets } = resolveMagneticPlacement(
-      [...normalizedWidgets, baseWidget],
-      id,
-      { x: desiredX, y: desiredY, w: tpl.defaultW, h: tpl.defaultH }
-    );
-    patchDraft({ widgets: resolvedWidgets });
+    let insertIdx = draftView.widgets.length;
+    if (dropPos && canvasInnerRef.current) {
+      const rect = canvasInnerRef.current.getBoundingClientRect();
+      insertIdx = computeLiveInsertionIndex(
+        basePack.orderedSlots,
+        dropPos.clientX - rect.left,
+        dropPos.clientY - rect.top,
+        colPitch,
+        true
+      );
+    }
+
+    const nextList = [...draftView.widgets];
+    nextList.splice(insertIdx, 0, baseWidget);
+    patchDraft({ widgets: strip2DCoordinates(nextList) });
     setSelectedWidgetId(id);
   };
 
   const updateSelectedWidget = (patch: Partial<WidgetConfig>) => {
     if (!selectedWidget) return;
-    if (patch.gridW !== undefined || patch.gridH !== undefined) {
-      const nextW = patch.gridW ?? selectedWidget.gridW ?? selectedWidget.span;
-      const nextH = patch.gridH ?? selectedWidget.gridH ?? 8;
-      const { resolvedWidgets } = resolveMagneticPlacement(
-        normalizedWidgets.map((w) =>
-          w.id === selectedWidget.id ? { ...w, ...patch } : w
-        ),
-        selectedWidget.id,
-        {
-          x: selectedWidget.gridX ?? 0,
-          y: selectedWidget.gridY ?? 0,
-          w: nextW,
-          h: nextH,
-        }
-      );
-      patchDraft({ widgets: resolvedWidgets });
-      return;
-    }
-
-    patchDraft({
-      widgets: normalizedWidgets.map((w) =>
-        w.id === selectedWidget.id ? { ...w, ...patch } : w
-      ),
+    const nextList = draftView.widgets.map((w) => {
+      if (w.id !== selectedWidget.id) return w;
+      const merged = { ...w, ...patch };
+      if (patch.gridW !== undefined) merged.span = patch.gridW;
+      if (patch.gridH !== undefined) merged.height = patch.gridH * ROW_PITCH_PX;
+      return merged;
     });
+    patchDraft({ widgets: strip2DCoordinates(nextList) });
   };
 
   const removeWidgetById = (id: string) => {
-    const next = normalizedWidgets.filter((w) => w.id !== id);
-    patchDraft({ widgets: next });
+    const next = draftView.widgets.filter((w) => w.id !== id);
+    patchDraft({ widgets: strip2DCoordinates(next) });
     if (selectedWidgetId === id) {
       setSelectedWidgetId(next[0]?.id ?? '');
     }
@@ -558,15 +594,12 @@ export function ViewBuilderPage({
   }, [datasetFilters, fullCatalog.length]);
 
   const maxBottomRow = useMemo(() => {
-    const baseMax = normalizedWidgets.reduce(
-      (m, w) => Math.max(m, (w.gridY ?? 0) + (w.gridH ?? 8)),
-      12
-    );
-    const snapMax = interaction
-      ? interaction.previewSnap.y + interaction.previewSnap.h
-      : 0;
-    return Math.max(baseMax, snapMax) + 6;
-  }, [normalizedWidgets, interaction]);
+    return Math.max(12, livePack.totalRows) + 7;
+  }, [livePack.totalRows]);
+
+  const activeSnapSlot = interaction
+    ? livePack.slotsById[interaction.widgetId]
+    : null;
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-canvas select-none">
@@ -592,18 +625,21 @@ export function ViewBuilderPage({
             className="rounded-lg border border-transparent hover:border-border focus:border-accent bg-transparent focus:bg-subtle px-2.5 py-1 text-base font-semibold text-ink focus:outline-none w-72"
           />
           <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent">
-            Magnetic Dot-Grid Builder
+            Contiguous Auto-Packing Grid
           </span>
         </div>
 
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted hidden md:inline">
-            Drag any card header freely to move · Drag right, bottom, or corner edge to resize length & width
+            Drag any block to live-reflow order · Drop in empty space to spring-snap into next contiguous slot
           </span>
           <button
             type="button"
             onClick={() =>
-              onSaveAndExit({ ...draftView, widgets: normalizedWidgets })
+              onSaveAndExit({
+                ...draftView,
+                widgets: strip2DCoordinates(draftView.widgets),
+              })
             }
             className="ui-btn ui-btn-primary"
           >
@@ -713,16 +749,31 @@ export function ViewBuilderPage({
             </div>
           </div>
 
-          {/* Free-Drag + Magnetic Snap 2D Dot-Grid Scroll Stage */}
+          {/* Contiguous Auto-Packing + Live Reflow Stage */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
               setCanvasDragOver(true);
+              if (canvasInnerRef.current) {
+                const rect = canvasInnerRef.current.getBoundingClientRect();
+                const idx = computeLiveInsertionIndex(
+                  basePack.orderedSlots,
+                  e.clientX - rect.left,
+                  e.clientY - rect.top,
+                  colPitch,
+                  true
+                );
+                setPalettePreviewIdx(idx);
+              }
             }}
-            onDragLeave={() => setCanvasDragOver(false)}
+            onDragLeave={() => {
+              setCanvasDragOver(false);
+              setPalettePreviewIdx(null);
+            }}
             onDrop={(e) => {
               e.preventDefault();
               setCanvasDragOver(false);
+              setPalettePreviewIdx(null);
               const vizType = e.dataTransfer.getData('application/x-viz-type');
               if (vizType) {
                 const tpl = VIZ_PALETTE.find((t) => t.type === vizType);
@@ -731,7 +782,7 @@ export function ViewBuilderPage({
             }}
             className="flex-1 overflow-y-auto bg-canvas p-6"
           >
-            {/* Framed Magnetic Grid Zone */}
+            {/* Framed Contiguous Grid Zone */}
             <div
               className={`max-w-[1440px] mx-auto w-full rounded-2xl border-2 bg-surface p-3.5 shadow-card transition-all ${
                 canvasDragOver || interaction
@@ -740,10 +791,17 @@ export function ViewBuilderPage({
               }`}
             >
               <div className="flex items-center justify-between px-2.5 pb-2.5 mb-2 border-b border-border/80 text-[11px] font-medium text-muted">
-                <span>Canvas Grid Zone · 12 Magnetic Columns</span>
+                <span>
+                  Canvas Grid Zone · 12 Columns · Contiguous Auto-Packing (Zero Empty Gaps)
+                </span>
                 <span className="tabular-nums">
-                  {normalizedWidgets.length}{' '}
-                  {normalizedWidgets.length === 1 ? 'block' : 'blocks'} placed
+                  {palettePreviewIdx !== null
+                    ? `Insert at slot #${palettePreviewIdx + 1}`
+                    : interaction
+                    ? `Live slot #${interaction.liveIndex + 1} of ${normalizedWidgets.length}`
+                    : `${normalizedWidgets.length} ${
+                        normalizedWidgets.length === 1 ? 'block' : 'blocks'
+                      } packed sequentially`}
                 </span>
               </div>
 
@@ -755,44 +813,47 @@ export function ViewBuilderPage({
               {normalizedWidgets.length === 0 && (
                 <div className="absolute inset-x-0 top-12 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border-strong bg-surface/75 p-12 text-center">
                   <div className="text-base font-semibold text-ink">
-                    Drop visualizations onto the magnetic dot grid
+                    Drop visualizations into the contiguous grid
                   </div>
                   <p className="text-sm text-muted mt-1 max-w-md">
-                    Drag or click any chart, payback graph, histogram, pie chart, or table from the right panel. Move and resize freely in any direction — blocks magnetize smoothly to the nearest open dot slot.
+                    Blocks pack sequentially from top-left to bottom-right with zero empty gaps. Drag any block to shift neighbors in real time, or drop into empty space to spring-snap into the next slot.
                   </p>
                 </div>
               )}
 
-              {/* Magnetic Snap Preview Ghost Silhouette */}
-              {interaction && (
+              {/* Contiguous Target Slot Silhouette (Shows exact sequential slot item will spring-snap into) */}
+              {interaction && activeSnapSlot && (
                 <div
-                  className="pointer-events-none absolute z-10 rounded-2xl border-2 border-dashed border-accent bg-accent-soft/45 transition-all duration-150 ease-out flex items-end justify-end p-2.5"
+                  className="pointer-events-none absolute z-10 rounded-2xl border-2 border-dashed border-accent bg-accent-soft/50 flex items-end justify-end p-2.5"
                   style={{
                     transform: `translate3d(${
-                      interaction.previewSnap.x * colPitch + CARD_INSET_PX
+                      activeSnapSlot.x * colPitch + CARD_INSET_PX
                     }px, ${
-                      interaction.previewSnap.y * ROW_PITCH_PX + CARD_INSET_PX
+                      activeSnapSlot.y * ROW_PITCH_PX + CARD_INSET_PX
                     }px, 0)`,
-                    width:
-                      interaction.previewSnap.w * colPitch - CARD_INSET_PX * 2,
-                    height:
-                      interaction.previewSnap.h * ROW_PITCH_PX - CARD_INSET_PX * 2,
+                    width: activeSnapSlot.w * colPitch - CARD_INSET_PX * 2,
+                    height: activeSnapSlot.h * ROW_PITCH_PX - CARD_INSET_PX * 2,
+                    transition:
+                      'transform 340ms cubic-bezier(0.22, 1.28, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1), height 260ms cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
                 >
                   <span className="rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-white shadow-panel tabular-nums">
-                    Snap: {interaction.previewSnap.w} cols ×{' '}
-                    {interaction.previewSnap.h * ROW_PITCH_PX}px
+                    Slot #{activeSnapSlot.index + 1} · {activeSnapSlot.w} cols ×{' '}
+                    {activeSnapSlot.h * ROW_PITCH_PX}px
                   </span>
                 </div>
               )}
 
-              {/* Positioned Cards */}
-              {normalizedWidgets.map((w) => {
+              {/* Render Cards in Stable DOM Key Order so Non-Dragged Siblings Slide Smoothly via CSS Spring */}
+              {draftView.widgets.map((rawW) => {
+                const slot = livePack.slotsById[rawW.id];
+                const w =
+                  normalizedWidgets.find((item) => item.id === rawW.id) ?? rawW;
                 const isActive = interaction?.widgetId === w.id;
-                const gx = w.gridX ?? 0;
-                const gy = w.gridY ?? 0;
-                const gw = w.gridW ?? w.span ?? 6;
-                const gh = w.gridH ?? 8;
+                const gx = slot?.x ?? 0;
+                const gy = slot?.y ?? 0;
+                const gw = slot?.w ?? w.gridW ?? w.span ?? 6;
+                const gh = slot?.h ?? w.gridH ?? 8;
 
                 const leftPx = isActive
                   ? interaction.curLeftPx
@@ -818,15 +879,22 @@ export function ViewBuilderPage({
                       }
                     }}
                     style={{
-                      transform: `translate3d(${leftPx}px, ${topPx}px, 0)`,
+                      transform: `translate3d(${Math.round(leftPx)}px, ${Math.round(
+                        topPx
+                      )}px, 0) scale(${
+                        isActive && interaction.mode === 'move' ? 1.022 : 1
+                      })`,
                       width: widthPx,
                       height: heightPx,
                       transition: isActive
-                        ? 'none'
-                        : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), width 280ms cubic-bezier(0.22, 1, 0.36, 1), height 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        ? 'box-shadow 180ms ease'
+                        : 'transform 440ms cubic-bezier(0.22, 1.25, 0.36, 1), width 360ms cubic-bezier(0.22, 1.15, 0.36, 1), height 360ms cubic-bezier(0.22, 1.15, 0.36, 1), box-shadow 200ms ease',
+                      willChange: 'transform, width, height',
                     }}
                     className={`group/box absolute top-0 left-0 ${
-                      isActive ? 'z-40 shadow-modal opacity-95' : 'z-20'
+                      isActive
+                        ? 'z-40 shadow-modal opacity-95 cursor-grabbing'
+                        : 'z-20'
                     }`}
                   >
                     <WidgetRenderer

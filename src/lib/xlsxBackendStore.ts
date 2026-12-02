@@ -90,7 +90,14 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       v.selectedModels.join(','),
       v.attachedFilterKeys.join(','),
       JSON.stringify(v.filterSelections ?? {}),
-      JSON.stringify(v.widgets ?? []),
+      JSON.stringify(
+        (v.widgets ?? []).map((w) => {
+          const clean = { ...w };
+          delete clean.gridX;
+          delete clean.gridY;
+          return clean;
+        })
+      ),
       v.updatedAt,
     ]),
   ];
@@ -201,14 +208,6 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
                 vizType: (w.vizType as WidgetConfig['vizType']) || 'line',
                 span: spanNum,
                 height: heightNum,
-                gridX:
-                  w.gridX !== undefined && Number.isFinite(Number(w.gridX))
-                    ? Number(w.gridX)
-                    : undefined,
-                gridY:
-                  w.gridY !== undefined && Number.isFinite(Number(w.gridY))
-                    ? Number(w.gridY)
-                    : undefined,
                 gridW:
                   w.gridW !== undefined && Number.isFinite(Number(w.gridW))
                     ? Number(w.gridW)
