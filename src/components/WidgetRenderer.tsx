@@ -228,6 +228,8 @@ export function WidgetRenderer({
             ? `p-4 flex flex-col justify-between ${
                 isBuilderMode ? 'cursor-grab active:cursor-grabbing' : ''
               }`
+            : isSvgChart
+            ? 'p-3.5 overflow-hidden'
             : 'p-3.5 overflow-auto'
         }`}
       >

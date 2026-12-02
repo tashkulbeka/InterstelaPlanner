@@ -35,6 +35,27 @@ function useMeasuredWidth(fallback = 620) {
   return { ref, width };
 }
 
+/** Measures the real pixel height available to the plot area (below any wrapped legend). */
+function useMeasuredHeight(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(fallback);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const h = el.getBoundingClientRect().height;
+      if (h > 60) setHeight(Math.floor(h));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return { ref, height };
+}
+
 export function fmtVal(v: number, isCurrency = false, isPct = false): string {
   if (!Number.isFinite(v)) return '0';
   if (isPct) return `${v.toFixed(1)}%`;
@@ -87,9 +108,10 @@ export function UniversalCartesianChart({
   isPct?: boolean;
 }) {
   const { ref, width: W } = useMeasuredWidth(620);
+  const { ref: plotRef, height: plotBoxH } = useMeasuredHeight(svgHeight);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const H = Math.max(170, svgHeight);
+  const H = Math.max(110, plotBoxH);
   const padL = 54;
   const padR = 16;
   const padT = 14;
@@ -188,10 +210,10 @@ export function UniversalCartesianChart({
   const hovered = hoverIdx !== null ? data[hoverIdx] : null;
 
   return (
-    <div ref={ref} className="w-full select-none">
+    <div ref={ref} className="w-full h-full flex flex-col select-none">
       {/* Legend */}
       {series.length > 1 && (
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pb-1.5 text-xs text-muted">
+        <div className="shrink-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 pb-1.5 text-xs text-muted">
           {series.map((s) => (
             <span key={s.key} className="inline-flex items-center gap-1.5">
               <span
@@ -204,7 +226,7 @@ export function UniversalCartesianChart({
         </div>
       )}
 
-      <div className="relative">
+      <div ref={plotRef} className="relative flex-1 min-h-0">
         <svg
           width={W}
           height={H}
@@ -908,9 +930,10 @@ export function PromoPaybackSvgChart({
   svgHeight: number;
 }) {
   const { ref, width: W } = useMeasuredWidth(580);
+  const { ref: plotRef, height: plotBoxH } = useMeasuredHeight(svgHeight);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const H = Math.max(150, svgHeight);
+  const H = Math.max(110, plotBoxH);
   const padL = 52;
   const padR = 16;
   const padT = 16;
@@ -949,8 +972,8 @@ export function PromoPaybackSvgChart({
   const hovered = hoverIdx !== null ? events[hoverIdx] : null;
 
   return (
-    <div ref={ref} className="w-full select-none">
-      <div className="flex flex-wrap items-center gap-4 pb-1.5 text-xs text-muted">
+    <div ref={ref} className="w-full h-full flex flex-col select-none">
+      <div className="shrink-0 flex flex-wrap items-center gap-4 pb-1.5 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm bg-[#15803d]" />
           <span className="text-ink font-medium">Justifies Discount (Rev+)</span>
@@ -965,7 +988,7 @@ export function PromoPaybackSvgChart({
         </span>
       </div>
 
-      <div className="relative">
+      <div ref={plotRef} className="relative flex-1 min-h-0">
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
           {[0, 0.5, 1].map((t, i) => {
             const tv = t * yMax;
