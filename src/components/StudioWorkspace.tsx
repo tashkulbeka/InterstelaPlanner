@@ -168,7 +168,31 @@ export function StudioWorkspace() {
     return allDatasets.find((d) => d.id === activeDatasetId) ?? defaultDataset;
   }, [activeDatasetId, allDatasets, defaultDataset]);
 
-  // Hydrate v2/v3 state cleanly
+const DEFAULT_VIEWS_SIGNATURE = DEFAULT_SAVED_VIEWS.map(
+  (v) => `${v.id}:${v.widgets.map((w) => w.id).join(',')}`
+).join('|');
+
+function mergeWithNewDefaultWidgets(savedViews: SavedView[]): SavedView[] {
+  const defaultById = new Map(DEFAULT_SAVED_VIEWS.map((v) => [v.id, v]));
+  const merged = savedViews.map((v) => {
+    const def = defaultById.get(v.id);
+    if (!def) return v;
+    const existingIds = new Set(v.widgets.map((w) => w.id));
+    const missingWidgets = def.widgets.filter((w) => !existingIds.has(w.id));
+    if (missingWidgets.length === 0) return v;
+    return {
+      ...v,
+      widgets: [...v.widgets, ...missingWidgets],
+    };
+  });
+  const savedIds = new Set(merged.map((v) => v.id));
+  for (const def of DEFAULT_SAVED_VIEWS) {
+    if (!savedIds.has(def.id)) merged.push(def);
+  }
+  return merged;
+}
+
+  // Hydrate state cleanly & auto-merge any newly shipped default views/widgets
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -177,8 +201,12 @@ export function StudioWorkspace() {
         if (cachedRaw) {
           const cached = JSON.parse(cachedRaw);
           if (Array.isArray(cached.views) && cached.views.length > 0 && cached.views[0]?.widgets?.[0]?.vizType) {
-            setViews(cached.views);
-            setActiveViewId(cached.views[0].id);
+            const hydrated =
+              cached.defaultSignature === DEFAULT_VIEWS_SIGNATURE
+                ? cached.views
+                : mergeWithNewDefaultWidgets(cached.views);
+            setViews(hydrated);
+            setActiveViewId(hydrated[0].id);
           }
           if (Array.isArray(cached.filterDefinitions) && cached.filterDefinitions.length > 0) {
             setFilterDefinitions(cached.filterDefinitions);
@@ -193,8 +221,9 @@ export function StudioWorkspace() {
         if (resp.ok && !cancelled) {
           const data: BackendStatePayload = await resp.json();
           if (data.views?.length > 0 && data.views[0]?.widgets?.[0]?.vizType) {
-            setViews(data.views);
-            setActiveViewId(data.views[0].id);
+            const hydrated = mergeWithNewDefaultWidgets(data.views);
+            setViews(hydrated);
+            setActiveViewId(hydrated[0].id);
           }
         }
       } catch {
@@ -217,6 +246,7 @@ export function StudioWorkspace() {
         localStorage.setItem(
           LOCAL_CACHE_KEY,
           JSON.stringify({
+            defaultSignature: DEFAULT_VIEWS_SIGNATURE,
             views: nextViews,
             filterDefinitions: nextFilters,
             plannerSettings: nextSettings,
