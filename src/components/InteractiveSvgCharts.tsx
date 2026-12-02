@@ -258,7 +258,7 @@ export function UniversalCartesianChart({
     <div ref={ref} className="w-full h-full flex flex-col select-none">
       {/* Legend */}
       {(series.length > 1 || hasAnyPromoPoint || activePeakSet.size > 0) && (
-        <div className="shrink-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 pb-1.5 text-xs text-muted">
+        <div data-chart-legend className="shrink-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 pb-1.5 text-xs text-muted">
           {series.map((s) => (
             <span key={s.key} className="inline-flex items-center gap-1.5">
               <span
@@ -290,6 +290,7 @@ export function UniversalCartesianChart({
 
       <div ref={plotRef} className="relative flex-1 min-h-0">
         <svg
+          data-chart-svg
           width={W}
           height={H}
           viewBox={`0 0 ${W} ${H}`}
@@ -499,7 +500,7 @@ export function UniversalCartesianChart({
                 key={idx}
                 x={xAt(idx)}
                 y={H - 7}
-                textAnchor="middle"
+                textAnchor={isLast ? 'end' : idx === 0 ? 'start' : 'middle'}
                 fontSize={11}
                 fill="#64748b"
               >
@@ -643,7 +644,7 @@ export function UniversalHistogramChart({
 
   return (
     <div ref={ref} className="relative w-full select-none">
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+      <svg data-chart-svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
         {[0, 0.5, 1].map((t, i) => {
           const cv = t * maxCount;
           const y = yAt(cv);
@@ -787,7 +788,7 @@ export function UniversalPieDonutChart({
 
   return (
     <div ref={ref} className="relative flex items-center w-full select-none" style={{ height: H }}>
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+      <svg data-chart-svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
         {cleanSlices.map((sl, idx) => {
           const angle = (sl.value / total) * Math.PI * 2;
           const a0 = startAngle;
@@ -935,7 +936,7 @@ export function UniversalScatterChart({
 
   return (
     <div ref={ref} className="relative w-full select-none">
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+      <svg data-chart-svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
         <rect
           x={padL}
           y={padT}
@@ -1085,7 +1086,7 @@ export function PromoPaybackSvgChart({
 
   return (
     <div ref={ref} className="w-full h-full flex flex-col select-none">
-      <div className="shrink-0 flex flex-wrap items-center gap-4 pb-1.5 text-xs text-muted">
+      <div data-chart-legend className="shrink-0 flex flex-wrap items-center gap-4 pb-1.5 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm bg-[#15803d]" />
           <span className="text-ink font-medium">Justifies Discount (Rev+)</span>
@@ -1101,7 +1102,7 @@ export function PromoPaybackSvgChart({
       </div>
 
       <div ref={plotRef} className="relative flex-1 min-h-0">
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+        <svg data-chart-svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
           {[0, 0.5, 1].map((t, i) => {
             const tv = t * yMax;
             return (
@@ -1321,7 +1322,7 @@ export function PriceVsDemandTimelineChart({
   return (
     <div ref={ref} className="w-full h-full flex flex-col select-none">
       {/* Top Legend Row */}
-      <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 pb-1.5 text-xs text-muted">
+      <div data-chart-legend className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 pb-1.5 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-0.5 w-4 bg-[#2563eb] inline-block" />
           <span className="text-ink font-medium">{unitsLabel}</span>
@@ -1343,6 +1344,7 @@ export function PriceVsDemandTimelineChart({
       {/* Dual Synchronized SVG Subplots */}
       <div ref={plotRef} className="relative flex-1 min-h-0">
         <svg
+          data-chart-svg
           width={W}
           height={H}
           viewBox={`0 0 ${W} ${H}`}
@@ -1531,7 +1533,7 @@ export function PriceVsDemandTimelineChart({
                 key={`xl-${idx}`}
                 x={xAt(idx)}
                 y={H - 6}
-                textAnchor="middle"
+                textAnchor={isLast ? 'end' : idx === 0 ? 'start' : 'middle'}
                 fontSize={10.5}
                 fill="#64748b"
               >
@@ -1610,7 +1612,7 @@ export function PriceVsDemandTimelineChart({
       </div>
 
       {/* Caption Footer Matching Reference Screenshot */}
-      <div className="shrink-0 pt-1 text-[11px] text-muted truncate">
+      <div data-chart-caption className="shrink-0 pt-1 text-[11px] text-muted truncate">
         Shaded weeks: violet = Black Friday / Cyber week, red = 1–21 December, green = Easter. Regular price = {refRuleLabel} of observed price.
       </div>
     </div>
@@ -1618,52 +1620,185 @@ export function PriceVsDemandTimelineChart({
 }
 
 /**
- * Exports any card's rendered SVG + Title cleanly as a 2x Retina PNG for PowerPoint reports.
+ * Exports any card's rendered chart SVG + Title + Subtitle cleanly as a 2x Retina PNG for PowerPoint reports.
+ * Picks `[data-chart-svg]` (or the largest `<svg>` inside the card) so it never grabs the header Lucide icon!
  */
 export function exportCardSvgAsPng(cardEl: HTMLElement | null, title: string) {
   if (!cardEl) return;
-  const svgEl = cardEl.querySelector('svg');
+
+  let svgEl = cardEl.querySelector<SVGSVGElement>('svg[data-chart-svg]');
+  if (!svgEl) {
+    const allSvgs = Array.from(cardEl.querySelectorAll('svg'));
+    svgEl =
+      allSvgs.sort((a, b) => {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return rb.width * rb.height - ra.width * ra.height;
+      })[0] ?? null;
+  }
   if (!svgEl) return;
 
   const rect = svgEl.getBoundingClientRect();
-  const w = Math.max(400, Math.round(rect.width));
-  const h = Math.max(220, Math.round(rect.height));
-  const headerH = 44;
+  const vb = svgEl.viewBox?.baseVal;
+  const w = Math.max(
+    420,
+    Math.round(rect.width || vb?.width || Number(svgEl.getAttribute('width')) || 640)
+  );
+  const h = Math.max(
+    180,
+    Math.round(rect.height || vb?.height || Number(svgEl.getAttribute('height')) || 280)
+  );
+
+  // Extract optional subtitle, legend items, and footer caption from card DOM
+  const subEl = cardEl.querySelector('[data-drag-handle] div.text-\\[11px\\]');
+  const subtitle = subEl?.textContent?.trim() ?? '';
+
+  const legendItems: { label: string; color: string; dashed: boolean }[] = [];
+  const legendEl = cardEl.querySelector('[data-chart-legend]');
+  if (legendEl) {
+    Array.from(legendEl.children).forEach((child) => {
+      const text = child.textContent?.trim();
+      if (!text) return;
+      const swatch = child.querySelector('span') as HTMLElement | null;
+      const styleStr = swatch?.getAttribute('style') ?? '';
+      const clsStr = swatch?.className ?? '';
+      const dashed = clsStr.includes('border-dashed');
+      let color = '#1b64be';
+      if (swatch) {
+        const computed = window.getComputedStyle(swatch);
+        color = dashed
+          ? computed.borderTopColor || '#64748b'
+          : computed.backgroundColor && computed.backgroundColor !== 'rgba(0, 0, 0, 0)'
+          ? computed.backgroundColor
+          : styleStr.match(/#[0-9a-fA-F]{3,6}/)?.[0] || '#1b64be';
+      }
+      legendItems.push({ label: text, color, dashed });
+    });
+  }
+
+  const captionText =
+    cardEl.querySelector('[data-chart-caption]')?.textContent?.trim() ?? '';
+
+  const padX = 20;
+  const legendRows = legendItems.length > 0 ? Math.ceil(legendItems.length / 5) : 0;
+  const legendH = legendRows * 20;
+  const headerH = (subtitle ? 54 : 38) + legendH;
+  const footerH = captionText ? 26 : 14;
   const scale = 2;
 
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('width', String(w));
   clone.setAttribute('height', String(h));
+  if (!clone.getAttribute('viewBox')) {
+    clone.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  }
+  clone.style.fontFamily =
+    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
   const xml = new XMLSerializer().serializeToString(clone);
-  const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(svgBlob);
+  const svgDataUrl =
+    'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
 
   const img = new Image();
   img.onload = () => {
     const canvas = document.createElement('canvas');
-    canvas.width = (w + 32) * scale;
-    canvas.height = (h + headerH + 24) * scale;
+    const totalW = w + padX * 2;
+    const totalH = h + headerH + footerH;
+    canvas.width = totalW * scale;
+    canvas.height = totalH * scale;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     ctx.scale(scale, scale);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w + 32, h + headerH + 24);
+    ctx.fillRect(0, 0, totalW, totalH);
 
     ctx.fillStyle = '#111827';
-    ctx.font = '600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(title, 16, 28);
+    ctx.font =
+      '600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+    ctx.fillText(title, padX, 24);
 
-    ctx.drawImage(img, 16, headerH);
-    URL.revokeObjectURL(url);
+    if (subtitle) {
+      ctx.fillStyle = '#64748b';
+      ctx.font =
+        '400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText(subtitle, padX, 42);
+    }
 
-    const pngUrl = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = pngUrl;
-    a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.png`;
-    a.click();
+    if (legendItems.length > 0) {
+      ctx.font =
+        '500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+      let lx = padX;
+      let ly = subtitle ? 60 : 44;
+      legendItems.forEach((it) => {
+        const itemW = ctx.measureText(it.label).width + 24;
+        if (lx + itemW > totalW - padX && lx > padX) {
+          lx = padX;
+          ly += 18;
+        }
+        if (it.dashed) {
+          ctx.save();
+          ctx.strokeStyle = it.color;
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(lx, ly - 3.5);
+          ctx.lineTo(lx + 12, ly - 3.5);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = it.color;
+          ctx.beginPath();
+          ctx.arc(lx + 4.5, ly - 3.5, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#1f2937';
+        ctx.fillText(it.label, lx + 14, ly);
+        lx += itemW;
+      });
+    }
+
+    ctx.drawImage(img, padX, headerH, w, h);
+
+    if (captionText) {
+      ctx.fillStyle = '#64748b';
+      ctx.font =
+        '400 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillText(captionText, padX, headerH + h + 16);
+    }
+
+    const safeFileName = `${
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '') || 'chart_export'
+    }.png`;
+
+    const triggerDownload = (href: string, revokeAfter = false) => {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = safeFileName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        if (revokeAfter) URL.revokeObjectURL(href);
+      }, 250);
+    };
+
+    if (canvas.toBlob) {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          triggerDownload(URL.createObjectURL(blob), true);
+        } else {
+          triggerDownload(canvas.toDataURL('image/png'));
+        }
+      }, 'image/png');
+    } else {
+      triggerDownload(canvas.toDataURL('image/png'));
+    }
   };
-  img.src = url;
+  img.src = svgDataUrl;
 }

@@ -183,7 +183,7 @@ export function WidgetRenderer({
                   e.stopPropagation();
                   exportCardSvgAsPng(cardRef.current, widget.title);
                 }}
-                className="opacity-0 group-hover:opacity-100 rounded-md border border-border bg-subtle px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition-opacity inline-flex items-center gap-1 cursor-pointer"
+                className="rounded-md border border-border bg-subtle px-2 py-1 text-[11px] font-medium text-muted hover:border-accent hover:text-accent transition-colors inline-flex items-center gap-1 cursor-pointer"
                 title="Download high-res PNG for PowerPoint report"
               >
                 <ImageDown className="w-3.5 h-3.5" />
