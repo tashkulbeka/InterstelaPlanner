@@ -636,12 +636,6 @@ export function WidgetRenderer({
         const avgRefPrice = holUnitsSum > 0 ? refPNum / holUnitsSum : 0;
         const priceDiffPct =
           avgRefPrice > 0 ? ((avgObsPrice - avgRefPrice) / avgRefPrice) * 100 : 0;
-        const priceRelation: SalesSnapshotHolidayLift['priceRelation'] =
-          priceDiffPct > 0.5
-            ? 'above regular price'
-            : priceDiffPct >= -1.5
-            ? 'at regular price'
-            : 'below regular price';
 
         return {
           holiday: hol,
@@ -652,7 +646,6 @@ export function WidgetRenderer({
           avgObsPrice,
           avgRefPrice,
           priceDiffPct,
-          priceRelation,
         };
       });
 
@@ -1006,16 +999,6 @@ export function WidgetRenderer({
       };
     });
 
-    const deepOver25 = allPromoRows.filter((ev) => ev.discountPct >= 25);
-    const deepOver25Count = deepOver25.length;
-    const deepOver25ProfitWins = deepOver25.filter(
-      (ev) => ev.netMarginDelta >= 0
-    ).length;
-    const deepOver25MarginDelta = deepOver25.reduce(
-      (s, ev) => s + ev.netMarginDelta,
-      0
-    );
-
     const subtitle =
       totalPromoWeeks > 0
         ? `${totalPromoWeeks} Discount ${
@@ -1032,9 +1015,6 @@ export function WidgetRenderer({
         totalPromoWeeks={totalPromoWeeks}
         promoThresholdPct={thr}
         grossMarginPct={settings.grossMarginPct}
-        deepOver25Count={deepOver25Count}
-        deepOver25ProfitWins={deepOver25ProfitWins}
-        deepOver25MarginDelta={deepOver25MarginDelta}
         svgHeight={innerChartHeight}
       />,
       false,
