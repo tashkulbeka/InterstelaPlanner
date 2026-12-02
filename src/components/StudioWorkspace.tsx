@@ -60,7 +60,7 @@ import type {
   SavedView,
 } from '@/types/studio';
 
-const LOCAL_CACHE_KEY = 'hh_view_studio_state_v5';
+const LOCAL_CACHE_KEY = 'hh_view_studio_state_v6';
 
 type RouteKey =
   | 'view'
@@ -298,7 +298,9 @@ export function StudioWorkspace() {
 
     const matched = activeDataset.entities.filter((ent) => {
       for (const f of datasetFilters) {
-        if (f.fieldKey === 'seasonEvent') continue;
+        if (f.fieldKey === 'seasonEvent' || f.fieldKey === 'peakHighlights') {
+          continue;
+        }
         const chosenVals = sels[f.fieldKey];
         if (!chosenVals || chosenVals.length === 0 || chosenVals.length >= f.options.length) {
           continue;
@@ -898,27 +900,40 @@ export function StudioWorkspace() {
                         activeView.datasetId !== activeDataset.id ||
                         activeView.attachedFilterKeys.includes(f.fieldKey)
                     )
-                    .map((flt) => (
-                      <MultiCheckboxDropdown
-                        key={flt.id}
-                        label={flt.label}
-                        placeholderAll={`All (${flt.options.length})`}
-                        options={flt.options.map((o) => ({
-                          value: o,
-                          label: o,
-                        }))}
-                        selected={activeView.filterSelections[flt.fieldKey] ?? []}
-                        onChange={(nextVals) => {
-                          const isAll = nextVals.length === flt.options.length;
-                          updateActiveView({
-                            filterSelections: {
-                              ...activeView.filterSelections,
-                              [flt.fieldKey]: isAll ? [] : nextVals,
-                            },
-                          });
-                        }}
-                      />
-                    ))}
+                    .map((flt) => {
+                      const isPeak = flt.fieldKey === 'peakHighlights';
+                      return (
+                        <MultiCheckboxDropdown
+                          key={flt.id}
+                          label={flt.label}
+                          placeholderAll={`All (${flt.options.length})`}
+                          allowEmptySelection={isPeak}
+                          emptyLabel="Off"
+                          options={flt.options.map((o) => ({
+                            value: o,
+                            label: o,
+                            colorDot:
+                              o === 'Black Friday'
+                                ? '#8b5cf6'
+                                : o === 'Pre-Christmas'
+                                ? '#f43f5e'
+                                : o === 'Easter'
+                                ? '#10b981'
+                                : undefined,
+                          }))}
+                          selected={activeView.filterSelections[flt.fieldKey] ?? []}
+                          onChange={(nextVals) => {
+                            const isAll = nextVals.length === flt.options.length;
+                            updateActiveView({
+                              filterSelections: {
+                                ...activeView.filterSelections,
+                                [flt.fieldKey]: isAll ? [] : nextVals,
+                              },
+                            });
+                          }}
+                        />
+                      );
+                    })}
 
                   {hasFilterSubset && (
                     <button
@@ -983,6 +998,9 @@ export function StudioWorkspace() {
                           seasonFilterValues={
                             activeView.filterSelections['seasonEvent'] ?? []
                           }
+                          peakHighlightValues={
+                            activeView.filterSelections['peakHighlights'] ?? []
+                          }
                           explicitHeightPx={heightPx}
                           onUpdateSettings={(patch) => {
                             const nextS = { ...settings, ...patch };
@@ -1008,6 +1026,9 @@ export function StudioWorkspace() {
                           settings={settings}
                           seasonFilterValues={
                             activeView.filterSelections['seasonEvent'] ?? []
+                          }
+                          peakHighlightValues={
+                            activeView.filterSelections['peakHighlights'] ?? []
                           }
                           onUpdateSettings={(patch) => {
                             const nextS = { ...settings, ...patch };

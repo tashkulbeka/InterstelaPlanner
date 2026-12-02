@@ -211,6 +211,7 @@ export interface EntityPromoEvaluation {
 
 export type VizType =
   | 'line'
+  | 'price_vs_demand'
   | 'bar'
   | 'area'
   | 'histogram'

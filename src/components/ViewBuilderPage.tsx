@@ -68,6 +68,17 @@ export const VIZ_PALETTE: {
     icon: TrendingUp,
   },
   {
+    type: 'price_vs_demand',
+    label: 'Price vs Demand',
+    desc: 'Dual timeline + promos',
+    defaultW: 12,
+    defaultH: 10,
+    defaultX: 'week',
+    defaultY: 'units',
+    defaultAgg: 'sum',
+    icon: GitCompare,
+  },
+  {
     type: 'bar',
     label: 'Bar Chart',
     desc: 'Group comparisons',
@@ -688,25 +699,41 @@ export function ViewBuilderPage({
 
             {datasetFilters
               .filter((f) => draftView.attachedFilterKeys.includes(f.fieldKey))
-              .map((flt) => (
-                <MultiCheckboxDropdown
-                  key={flt.id}
-                  label={flt.label}
-                  placeholderAll={`All (${flt.options.length})`}
-                  options={flt.options.map((o) => ({ value: o, label: o }))}
-                  selected={draftView.filterSelections[flt.fieldKey] ?? []}
-                  onRemoveFromBar={() => detachFilterKey(flt.fieldKey)}
-                  onChange={(nextVals) => {
-                    const isAll = nextVals.length === flt.options.length;
-                    patchDraft({
-                      filterSelections: {
-                        ...draftView.filterSelections,
-                        [flt.fieldKey]: isAll ? [] : nextVals,
-                      },
-                    });
-                  }}
-                />
-              ))}
+              .map((flt) => {
+                const isPeak = flt.fieldKey === 'peakHighlights';
+                return (
+                  <MultiCheckboxDropdown
+                    key={flt.id}
+                    label={flt.label}
+                    placeholderAll={`All (${flt.options.length})`}
+                    allowEmptySelection={isPeak}
+                    emptyLabel="Off"
+                    options={flt.options.map((o) => ({
+                      value: o,
+                      label: o,
+                      colorDot:
+                        o === 'Black Friday'
+                          ? '#8b5cf6'
+                          : o === 'Pre-Christmas'
+                          ? '#f43f5e'
+                          : o === 'Easter'
+                          ? '#10b981'
+                          : undefined,
+                    }))}
+                    selected={draftView.filterSelections[flt.fieldKey] ?? []}
+                    onRemoveFromBar={() => detachFilterKey(flt.fieldKey)}
+                    onChange={(nextVals) => {
+                      const isAll = nextVals.length === flt.options.length;
+                      patchDraft({
+                        filterSelections: {
+                          ...draftView.filterSelections,
+                          [flt.fieldKey]: isAll ? [] : nextVals,
+                        },
+                      });
+                    }}
+                  />
+                );
+              })}
 
             {/* "+" Add Filter Button */}
             <div className="relative">
@@ -910,6 +937,9 @@ export function ViewBuilderPage({
                       seasonFilterValues={
                         draftView.filterSelections['seasonEvent'] ?? []
                       }
+                      peakHighlightValues={
+                        draftView.filterSelections['peakHighlights'] ?? []
+                      }
                       isBuilderMode
                       isSelected={selectedWidget?.id === w.id}
                       explicitHeightPx={heightPx}
@@ -1040,7 +1070,8 @@ export function ViewBuilderPage({
               {selectedWidget.vizType !== 'forecast_table' &&
                 selectedWidget.vizType !== 'promo_table' &&
                 selectedWidget.vizType !== 'holdout_backtest' &&
-                selectedWidget.vizType !== 'promo_payback' && (
+                selectedWidget.vizType !== 'promo_payback' &&
+                selectedWidget.vizType !== 'price_vs_demand' && (
                   <div className="grid grid-cols-2 gap-2.5">
                     {selectedWidget.vizType !== 'histogram' &&
                       selectedWidget.vizType !== 'kpi' &&

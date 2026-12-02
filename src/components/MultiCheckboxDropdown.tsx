@@ -15,6 +15,8 @@ interface MultiCheckboxDropdownProps {
   selected: string[];
   onChange: (next: string[]) => void;
   placeholderAll?: string;
+  allowEmptySelection?: boolean;
+  emptyLabel?: string;
   onRemoveFromBar?: () => void;
 }
 
@@ -24,6 +26,8 @@ export function MultiCheckboxDropdown({
   selected,
   onChange,
   placeholderAll = 'All',
+  allowEmptySelection = false,
+  emptyLabel = 'None',
   onRemoveFromBar,
 }: MultiCheckboxDropdownProps) {
   const [open, setOpen] = useState(false);
@@ -41,15 +45,20 @@ export function MultiCheckboxDropdown({
   }, []);
 
   const allValues = useMemo(() => options.map((o) => o.value), [options]);
+  const isExplicitNone =
+    allowEmptySelection && selected.length === 1 && selected[0] === '__NONE__';
   const effectiveSelected = useMemo(
     () =>
-      selected.length === 0
+      isExplicitNone
+        ? []
+        : selected.length === 0
         ? allValues
         : selected.filter((v) => allValues.includes(v)),
-    [selected, allValues]
+    [selected, allValues, isExplicitNone]
   );
   const isAllSelected =
-    effectiveSelected.length === options.length || selected.length === 0;
+    !isExplicitNone &&
+    (effectiveSelected.length === options.length || selected.length === 0);
 
   const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -63,16 +72,21 @@ export function MultiCheckboxDropdown({
   const toggleOption = (val: string) => {
     const set = new Set(effectiveSelected);
     if (set.has(val)) {
-      if (set.size === 1) return;
+      if (set.size === 1 && !allowEmptySelection) return;
       set.delete(val);
     } else {
       set.add(val);
+    }
+    if (set.size === 0 && allowEmptySelection) {
+      onChange(['__NONE__']);
+      return;
     }
     const next = Array.from(set);
     onChange(next.length === options.length ? [...allValues] : next);
   };
 
   const summaryText = useMemo(() => {
+    if (isExplicitNone) return emptyLabel;
     if (isAllSelected) return placeholderAll;
     if (effectiveSelected.length === 1) {
       return (
@@ -81,7 +95,7 @@ export function MultiCheckboxDropdown({
       );
     }
     return `${effectiveSelected.length} selected`;
-  }, [isAllSelected, placeholderAll, effectiveSelected, options]);
+  }, [isExplicitNone, emptyLabel, isAllSelected, placeholderAll, effectiveSelected, options]);
 
   return (
     <div ref={rootRef} className="relative inline-flex items-center">
@@ -135,10 +149,14 @@ export function MultiCheckboxDropdown({
               <span className="text-border-strong">·</span>
               <button
                 type="button"
-                onClick={() => allValues[0] && onChange([allValues[0]])}
+                onClick={() =>
+                  allowEmptySelection
+                    ? onChange(['__NONE__'])
+                    : allValues[0] && onChange([allValues[0]])
+                }
                 className="text-muted hover:text-ink cursor-pointer"
               >
-                First
+                {allowEmptySelection ? 'None' : 'First'}
               </button>
             </div>
           </div>

@@ -69,6 +69,29 @@ export function fmtVal(v: number, isCurrency = false, isPct = false): string {
   return `${sign}${Math.round(abs).toLocaleString('en-US')}`;
 }
 
+export type PeakDayEvent = 'Regular Week' | 'Black Friday' | 'Pre-Christmas' | 'Easter';
+
+export const PEAK_BAND_STYLES: Record<
+  Exclude<PeakDayEvent, 'Regular Week'>,
+  { fill: string; label: string; dot: string }
+> = {
+  'Black Friday': {
+    fill: '#ede9fe',
+    dot: '#8b5cf6',
+    label: 'Black Friday / Cyber week',
+  },
+  'Pre-Christmas': {
+    fill: '#ffe4e6',
+    dot: '#f43f5e',
+    label: '1–21 December (Pre-Christmas)',
+  },
+  Easter: {
+    fill: '#dcfce7',
+    dot: '#10b981',
+    label: 'Easter',
+  },
+};
+
 export interface CartesianSeries {
   key: string;
   label: string;
@@ -80,6 +103,8 @@ export interface CartesianPoint {
   xLabel: string;
   fullLabel: string;
   isForecast?: boolean;
+  isPromo?: boolean;
+  seasonEvent?: PeakDayEvent;
   ciLow?: number | null;
   ciHigh?: number | null;
   values: Record<string, number | null | undefined>;
@@ -97,6 +122,9 @@ export function UniversalCartesianChart({
   forecastStartIndex,
   isCurrency = false,
   isPct = false,
+  highlightedPeakEvents,
+  showPromoDots = false,
+  promoSeriesKey = 'actual',
 }: {
   data: CartesianPoint[];
   series: CartesianSeries[];
@@ -106,6 +134,9 @@ export function UniversalCartesianChart({
   forecastStartIndex?: number;
   isCurrency?: boolean;
   isPct?: boolean;
+  highlightedPeakEvents?: string[];
+  showPromoDots?: boolean;
+  promoSeriesKey?: string;
 }) {
   const { ref, width: W } = useMeasuredWidth(620);
   const { ref: plotRef, height: plotBoxH } = useMeasuredHeight(svgHeight);
@@ -206,13 +237,27 @@ export function UniversalCartesianChart({
 
   const barGroupW = (plotW / Math.max(1, data.length)) * 0.72;
   const singleBarW = Math.max(3, Math.min(36, barGroupW / Math.max(1, series.length)));
+  const bandStepW = data.length > 1 ? plotW / (data.length - 1) : plotW;
+
+  const activePeakSet = new Set(
+    (highlightedPeakEvents ?? []).filter((e) => e && e !== '__NONE__')
+  );
+  const hasAnyPromoPoint =
+    showPromoDots &&
+    mode !== 'bar' &&
+    data.some(
+      (pt) =>
+        pt.isPromo &&
+        pt.values[promoSeriesKey] !== null &&
+        pt.values[promoSeriesKey] !== undefined
+    );
 
   const hovered = hoverIdx !== null ? data[hoverIdx] : null;
 
   return (
     <div ref={ref} className="w-full h-full flex flex-col select-none">
       {/* Legend */}
-      {series.length > 1 && (
+      {(series.length > 1 || hasAnyPromoPoint || activePeakSet.size > 0) && (
         <div className="shrink-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 pb-1.5 text-xs text-muted">
           {series.map((s) => (
             <span key={s.key} className="inline-flex items-center gap-1.5">
@@ -223,6 +268,23 @@ export function UniversalCartesianChart({
               <span className="text-ink font-medium">{s.label}</span>
             </span>
           ))}
+          {hasAnyPromoPoint && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#ea580c]" />
+              <span className="text-ink font-medium">Promotion week</span>
+            </span>
+          )}
+          {(['Black Friday', 'Pre-Christmas', 'Easter'] as const).map((ev) =>
+            activePeakSet.has(ev) ? (
+              <span key={ev} className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-2.5 w-3 rounded-xs border border-black/10"
+                  style={{ backgroundColor: PEAK_BAND_STYLES[ev].fill }}
+                />
+                <span className="text-muted">{ev}</span>
+              </span>
+            ) : null
+          )}
         </div>
       )}
 
@@ -244,6 +306,33 @@ export function UniversalCartesianChart({
           }}
           onMouseLeave={() => setHoverIdx(null)}
         >
+          {/* Peak Day Shaded Vertical Bands (Violet = Black Friday, Rose = Pre-Christmas, Green = Easter) */}
+          {activePeakSet.size > 0 &&
+            data.map((pt, idx) => {
+              const ev = pt.seasonEvent;
+              if (
+                !ev ||
+                ev === 'Regular Week' ||
+                !activePeakSet.has(ev)
+              ) {
+                return null;
+              }
+              const cx = xAt(idx);
+              const left = Math.max(padL, cx - bandStepW * 0.5);
+              const right = Math.min(W - padR, cx + bandStepW * 0.5);
+              return (
+                <rect
+                  key={`peak-${idx}`}
+                  x={left}
+                  y={padT}
+                  width={Math.max(2, right - left)}
+                  height={plotH}
+                  fill={PEAK_BAND_STYLES[ev].fill}
+                  fillOpacity={0.78}
+                />
+              );
+            })}
+
           {/* Y Grid */}
           {yTicks.map((tv, idx) => {
             const y = yAt(tv);
@@ -374,6 +463,25 @@ export function UniversalCartesianChart({
                 );
               })}
 
+          {/* Promotion Week Orange Dots */}
+          {hasAnyPromoPoint &&
+            data.map((pt, idx) => {
+              if (!pt.isPromo || pt.isForecast) return null;
+              const v = pt.values[promoSeriesKey];
+              if (v === null || v === undefined || !Number.isFinite(v)) return null;
+              return (
+                <circle
+                  key={`promo-dot-${idx}`}
+                  cx={xAt(idx)}
+                  cy={yAt(v)}
+                  r={3.5}
+                  fill="#ea580c"
+                  stroke="#ffffff"
+                  strokeWidth={1.2}
+                />
+              );
+            })}
+
           {/* X Axis */}
           <line
             x1={padL}
@@ -443,6 +551,10 @@ export function UniversalCartesianChart({
             <div className="font-semibold text-ink mb-1">
               {hovered.fullLabel}
               {hovered.isForecast ? ' · Forecast' : ''}
+              {hovered.isPromo ? ' · Promo Week' : ''}
+              {hovered.seasonEvent && hovered.seasonEvent !== 'Regular Week'
+                ? ` · ${hovered.seasonEvent}`
+                : ''}
             </div>
             <div className="space-y-0.5 tabular-nums">
               {series.map((s) => {
@@ -1089,6 +1201,417 @@ export function PromoPaybackSvgChart({
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+export interface PriceDemandTimelinePoint {
+  week: string;
+  xLabel: string;
+  units: number;
+  price: number;
+  regularPrice: number;
+  discountPct: number;
+  isPromo: boolean;
+  seasonEvent: PeakDayEvent;
+}
+
+/**
+ * 6. Synchronized Dual-Panel Price vs. Demand Timeline (Matches Reference App Screenshot):
+ *    - Top subplot: Units per week (blue curve) + orange promotion-week dots
+ *    - Bottom subplot: Price (EUR) solid curve + dashed Regular price curve
+ *    - Shared X-axis + shaded peak-day vertical bands across BOTH panels (violet = Black Friday, rose = Pre-Christmas, green = Easter)
+ */
+export function PriceVsDemandTimelineChart({
+  points,
+  svgHeight,
+  unitsLabel = 'Units',
+  refRuleLabel = 'rolling 13-week 75th percentile',
+  highlightedPeakEvents,
+}: {
+  points: PriceDemandTimelinePoint[];
+  svgHeight: number;
+  unitsLabel?: string;
+  refRuleLabel?: string;
+  highlightedPeakEvents?: string[];
+}) {
+  const { ref, width: W } = useMeasuredWidth(680);
+  const { ref: plotRef, height: plotBoxH } = useMeasuredHeight(svgHeight);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const H = Math.max(210, plotBoxH);
+  const padL = 56;
+  const padR = 16;
+  const topTitleY = 13;
+  const topY0 = 22;
+  const gapBetweenPanels = 30;
+  const bottomPad = 26;
+  const usablePlotH = Math.max(110, H - topY0 - gapBetweenPanels - bottomPad);
+  const topPlotH = Math.round(usablePlotH * 0.62);
+  const botPlotH = Math.max(44, usablePlotH - topPlotH);
+  const botY0 = topY0 + topPlotH + gapBetweenPanels;
+  const plotW = Math.max(60, W - padL - padR);
+
+  if (points.length === 0) {
+    return (
+      <div
+        ref={ref}
+        style={{ height: H }}
+        className="flex items-center justify-center text-xs text-muted"
+      >
+        No historical observations in selected scope
+      </div>
+    );
+  }
+
+  const maxUnits = Math.max(...points.map((p) => p.units), 10) * 1.12;
+  const maxPrice =
+    Math.max(...points.map((p) => Math.max(p.price, p.regularPrice)), 5) * 1.14;
+
+  const xAt = (i: number) =>
+    points.length === 1
+      ? padL + plotW / 2
+      : padL + (i / (points.length - 1)) * plotW;
+
+  const yUnits = (u: number) =>
+    topY0 + topPlotH - (Math.max(0, u) / maxUnits) * topPlotH;
+  const yPrice = (p: number) =>
+    botY0 + botPlotH - (Math.max(0, p) / maxPrice) * botPlotH;
+
+  const bandStepW = points.length > 1 ? plotW / (points.length - 1) : plotW;
+  const activePeakSet = new Set(
+    (highlightedPeakEvents ?? ['Black Friday', 'Pre-Christmas', 'Easter']).filter(
+      (e) => e && e !== '__NONE__'
+    )
+  );
+
+  const unitsPath = points
+    .map(
+      (p, i) =>
+        `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yUnits(p.units).toFixed(1)}`
+    )
+    .join(' ');
+
+  const pricePath = points
+    .map(
+      (p, i) =>
+        `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yPrice(p.price).toFixed(1)}`
+    )
+    .join(' ');
+
+  const regPricePath = points
+    .map(
+      (p, i) =>
+        `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yPrice(
+          p.regularPrice
+        ).toFixed(1)}`
+    )
+    .join(' ');
+
+  const unitTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * maxUnits);
+  const priceTicks = [0, 0.33, 0.67, 1].map((t) => t * maxPrice);
+  const xStep = Math.max(
+    1,
+    Math.ceil(points.length / Math.max(4, Math.floor(plotW / 105)))
+  );
+
+  const hovered = hoverIdx !== null ? points[hoverIdx] : null;
+
+  return (
+    <div ref={ref} className="w-full h-full flex flex-col select-none">
+      {/* Top Legend Row */}
+      <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 pb-1.5 text-xs text-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-0.5 w-4 bg-[#2563eb] inline-block" />
+          <span className="text-ink font-medium">{unitsLabel}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#ea580c] inline-block" />
+          <span className="text-ink font-medium">Promotion week</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-0.5 w-4 bg-[#475569] inline-block" />
+          <span className="text-ink font-medium">Price</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 border-t-2 border-dashed border-[#64748b] inline-block" />
+          <span className="text-ink font-medium">Regular price</span>
+        </span>
+      </div>
+
+      {/* Dual Synchronized SVG Subplots */}
+      <div ref={plotRef} className="relative flex-1 min-h-0">
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          className="block w-full"
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = e.clientX - rect.left - padL;
+            const ratio = Math.max(0, Math.min(1, relX / Math.max(1, plotW)));
+            const idx = Math.round(ratio * (points.length - 1));
+            setHoverIdx(Math.max(0, Math.min(points.length - 1, idx)));
+          }}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          {/* Panel Titles */}
+          <text
+            x={padL + plotW / 2}
+            y={topTitleY}
+            textAnchor="middle"
+            fontSize={11.5}
+            fontWeight={600}
+            fill="#475569"
+          >
+            Units per week
+          </text>
+          <text
+            x={padL + plotW / 2}
+            y={botY0 - 8}
+            textAnchor="middle"
+            fontSize={11.5}
+            fontWeight={600}
+            fill="#475569"
+          >
+            Price (EUR)
+          </text>
+
+          {/* Shaded Peak-Day Vertical Bands in Both Subplots */}
+          {activePeakSet.size > 0 &&
+            points.map((pt, idx) => {
+              if (
+                pt.seasonEvent === 'Regular Week' ||
+                !activePeakSet.has(pt.seasonEvent)
+              ) {
+                return null;
+              }
+              const cx = xAt(idx);
+              const left = Math.max(padL, cx - bandStepW * 0.5);
+              const right = Math.min(W - padR, cx + bandStepW * 0.5);
+              const bw = Math.max(3, right - left);
+              const fill = PEAK_BAND_STYLES[pt.seasonEvent].fill;
+              return (
+                <g key={`band-${idx}`}>
+                  <rect
+                    x={left}
+                    y={topY0}
+                    width={bw}
+                    height={topPlotH}
+                    fill={fill}
+                    fillOpacity={0.82}
+                  />
+                  <rect
+                    x={left}
+                    y={botY0}
+                    width={bw}
+                    height={botPlotH}
+                    fill={fill}
+                    fillOpacity={0.82}
+                  />
+                </g>
+              );
+            })}
+
+          {/* Top Y Grid (Units) */}
+          {unitTicks.map((tv, i) => {
+            const y = yUnits(tv);
+            return (
+              <g key={`ut-${i}`}>
+                <line
+                  x1={padL}
+                  x2={W - padR}
+                  y1={y}
+                  y2={y}
+                  stroke="#edf1f7"
+                />
+                <text
+                  x={padL - 8}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  fontSize={10.5}
+                  fill="#64748b"
+                >
+                  {fmtVal(tv)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Bottom Y Grid (Price EUR) */}
+          {priceTicks.map((tv, i) => {
+            const y = yPrice(tv);
+            return (
+              <g key={`pt-${i}`}>
+                <line
+                  x1={padL}
+                  x2={W - padR}
+                  y1={y}
+                  y2={y}
+                  stroke="#edf1f7"
+                />
+                <text
+                  x={padL - 8}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  fontSize={10.5}
+                  fill="#64748b"
+                >
+                  {Math.round(tv)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Top Panel: Demand Line + Orange Promotion Week Dots */}
+          <path
+            d={unitsPath}
+            fill="none"
+            stroke="#2563eb"
+            strokeWidth={1.85}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {points.map((pt, idx) =>
+            pt.isPromo ? (
+              <circle
+                key={`pdot-${idx}`}
+                cx={xAt(idx)}
+                cy={yUnits(pt.units)}
+                r={3.5}
+                fill="#ea580c"
+                stroke="#ffffff"
+                strokeWidth={1.1}
+              />
+            ) : null
+          )}
+
+          {/* Bottom Panel: Dashed Regular Price + Solid Actual Price */}
+          <path
+            d={regPricePath}
+            fill="none"
+            stroke="#64748b"
+            strokeWidth={1.45}
+            strokeDasharray="5 4"
+            strokeLinecap="round"
+          />
+          <path
+            d={pricePath}
+            fill="none"
+            stroke="#475569"
+            strokeWidth={1.75}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {/* Baseline Axes */}
+          <line
+            x1={padL}
+            x2={W - padR}
+            y1={topY0 + topPlotH}
+            y2={topY0 + topPlotH}
+            stroke="#cbd5e1"
+          />
+          <line
+            x1={padL}
+            x2={W - padR}
+            y1={botY0 + botPlotH}
+            y2={botY0 + botPlotH}
+            stroke="#cbd5e1"
+          />
+
+          {/* Shared X-Axis Labels */}
+          {points.map((pt, idx) => {
+            const isLast = idx === points.length - 1;
+            const tooClose = !isLast && points.length - 1 - idx < xStep * 0.65;
+            if ((idx % xStep !== 0 || tooClose) && !isLast) return null;
+            return (
+              <text
+                key={`xl-${idx}`}
+                x={xAt(idx)}
+                y={H - 6}
+                textAnchor="middle"
+                fontSize={10.5}
+                fill="#64748b"
+              >
+                {pt.xLabel}
+              </text>
+            );
+          })}
+
+          {/* Synchronized Hover Crosshair Across Both Panels */}
+          {hoverIdx !== null && hovered && (
+            <g>
+              <line
+                x1={xAt(hoverIdx)}
+                x2={xAt(hoverIdx)}
+                y1={topY0}
+                y2={botY0 + botPlotH}
+                stroke="#111827"
+                strokeOpacity={0.28}
+                strokeDasharray="3 3"
+              />
+              <circle
+                cx={xAt(hoverIdx)}
+                cy={yUnits(hovered.units)}
+                r={4.5}
+                fill={hovered.isPromo ? '#ea580c' : '#2563eb'}
+                stroke="#ffffff"
+                strokeWidth={1.8}
+              />
+              <circle
+                cx={xAt(hoverIdx)}
+                cy={yPrice(hovered.price)}
+                r={4}
+                fill="#475569"
+                stroke="#ffffff"
+                strokeWidth={1.6}
+              />
+            </g>
+          )}
+        </svg>
+
+        {hoverIdx !== null && hovered && (
+          <div
+            className="pointer-events-none absolute top-2 z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal tabular-nums"
+            style={{
+              left: hoverIdx > points.length * 0.58 ? 'auto' : 64,
+              right: hoverIdx > points.length * 0.58 ? 18 : 'auto',
+            }}
+          >
+            <div className="font-semibold text-ink mb-1">
+              {hovered.week}
+              {hovered.isPromo
+                ? ` · Promo (-${hovered.discountPct.toFixed(1)}%)`
+                : ''}
+              {hovered.seasonEvent !== 'Regular Week'
+                ? ` · ${hovered.seasonEvent}`
+                : ''}
+            </div>
+            <div className="space-y-0.5 text-muted">
+              <div className="flex items-center justify-between gap-4">
+                <span>{unitsLabel}:</span>
+                <strong className="text-ink">{fmtVal(hovered.units)}</strong>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span>Observed Price:</span>
+                <strong className="text-ink">€{hovered.price.toFixed(2)}</strong>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span>Regular Price:</span>
+                <strong className="text-ink">
+                  €{hovered.regularPrice.toFixed(2)}
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Caption Footer Matching Reference Screenshot */}
+      <div className="shrink-0 pt-1 text-[11px] text-muted truncate">
+        Shaded weeks: violet = Black Friday / Cyber week, red = 1–21 December, green = Easter. Regular price = {refRuleLabel} of observed price.
       </div>
     </div>
   );

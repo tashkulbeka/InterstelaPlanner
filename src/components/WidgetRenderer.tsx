@@ -10,6 +10,9 @@ import {
 import {
   CartesianPoint,
   CartesianSeries,
+  PeakDayEvent,
+  PriceDemandTimelinePoint,
+  PriceVsDemandTimelineChart,
   PromoPaybackSvgChart,
   UniversalCartesianChart,
   UniversalHistogramChart,
@@ -56,6 +59,7 @@ interface WidgetRendererProps {
   promoEvaluations: Record<string, EntityPromoEvaluation>;
   settings: PlannerRuntimeSettings;
   seasonFilterValues: string[];
+  peakHighlightValues?: string[];
   isBuilderMode?: boolean;
   isSelected?: boolean;
   explicitHeightPx?: number;
@@ -75,6 +79,7 @@ export function WidgetRenderer({
   promoEvaluations,
   settings,
   seasonFilterValues,
+  peakHighlightValues,
   isBuilderMode = false,
   isSelected = false,
   explicitHeightPx,
@@ -326,6 +331,142 @@ export function WidgetRenderer({
     );
   }
 
+  // Resolve active Peak Days highlight selection (defaults to all 3 peak events when unset/empty)
+  const resolvedPeakHighlights = useMemo(() => {
+    if (!peakHighlightValues || peakHighlightValues.length === 0) {
+      return ['Black Friday', 'Pre-Christmas', 'Easter'];
+    }
+    if (peakHighlightValues.includes('__NONE__')) return [];
+    return peakHighlightValues;
+  }, [peakHighlightValues]);
+
+  const getWeekMeta = (wk: string): { isPromo: boolean; seasonEvent: PeakDayEvent } => {
+    let promoCnt = 0;
+    let seasonEvent: PeakDayEvent = 'Regular Week';
+    targetEntities.forEach((ent, i) => {
+      const obs = dataset.observationsByEntity[ent.id]?.find((o) => o.week === wk);
+      if (obs) {
+        if (i === 0) seasonEvent = obs.seasonEvent;
+        if (obs.isPromo) promoCnt++;
+      }
+    });
+    const isPromo =
+      targetEntities.length === 1
+        ? promoCnt >= 1
+        : promoCnt >= Math.max(1, Math.ceil(targetEntities.length * 0.35));
+    return { isPromo, seasonEvent };
+  };
+
+  // 1B. SYNCHRONIZED PRICE VS. DEMAND TIMELINE (Dual Subplot + Peak Day Shading + Promo Dots)
+  if (widget.vizType === 'price_vs_demand') {
+    const histFiltered = visibleHistWeeks.filter((w) => allowedWeeks.has(w));
+    const MONTHS = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    const fmtMonthYear = (iso: string) => {
+      const m = Number(iso.slice(5, 7));
+      const y = iso.slice(0, 4);
+      return m >= 1 && m <= 12 ? `${MONTHS[m - 1]} ${y}` : iso;
+    };
+
+    const timelinePts: PriceDemandTimelinePoint[] = histFiltered.map((wk) => {
+      let sumUnits = 0;
+      let weightedPriceNum = 0;
+      let weightedRegNum = 0;
+      let fallbackPriceSum = 0;
+      let fallbackRegSum = 0;
+      let obsCount = 0;
+      let promoCnt = 0;
+      let seasonEv: PeakDayEvent = 'Regular Week';
+
+      targetEntities.forEach((ent) => {
+        const obs = dataset.observationsByEntity[ent.id]?.find(
+          (o) => o.week === wk
+        );
+        if (!obs) return;
+        obsCount++;
+        seasonEv = obs.seasonEvent;
+        sumUnits += obs.cleanSales;
+        weightedPriceNum += obs.cleanSales * obs.imputedPrice;
+        weightedRegNum += obs.cleanSales * obs.regularPrice;
+        fallbackPriceSum += obs.imputedPrice;
+        fallbackRegSum += obs.regularPrice;
+        if (obs.isPromo) promoCnt++;
+      });
+
+      const unitsVal =
+        widget.aggregation === 'avg'
+          ? sumUnits / Math.max(1, obsCount)
+          : sumUnits;
+      const avgObsPrice =
+        sumUnits > 0
+          ? weightedPriceNum / sumUnits
+          : fallbackPriceSum / Math.max(1, obsCount);
+      const avgRegPrice =
+        sumUnits > 0
+          ? weightedRegNum / sumUnits
+          : fallbackRegSum / Math.max(1, obsCount);
+      const discPct =
+        avgRegPrice > 0
+          ? Math.max(0, ((avgRegPrice - avgObsPrice) / avgRegPrice) * 100)
+          : 0;
+      const isPromoWeek =
+        targetEntities.length === 1
+          ? promoCnt >= 1
+          : discPct >= settings.promoThresholdPct * 0.65 ||
+            promoCnt >= Math.max(2, Math.ceil(targetEntities.length * 0.3));
+
+      return {
+        week: wk,
+        xLabel: fmtMonthYear(wk),
+        units: unitsVal,
+        price: avgObsPrice,
+        regularPrice: avgRegPrice,
+        discountPct: discPct,
+        isPromo: isPromoWeek,
+        seasonEvent: seasonEv,
+      };
+    });
+
+    const scopeRegs = Array.from(new Set(targetEntities.map((e) => e.region)));
+    const unitsLabel =
+      targetEntities.length === 1
+        ? `${targetEntities[0].id} units`
+        : scopeRegs.length === 1
+        ? `${scopeRegs[0]} units`
+        : 'Portfolio units';
+
+    const refRuleLabel =
+      settings.referencePriceRule === 'rolling_75th_13w'
+        ? 'rolling 13-week 75th percentile'
+        : settings.referencePriceRule === 'rolling_median_13w'
+        ? 'rolling 13-week median'
+        : 'full-history median';
+
+    return wrapCard(
+      <PriceVsDemandTimelineChart
+        points={timelinePts}
+        svgHeight={innerChartHeight}
+        unitsLabel={unitsLabel}
+        refRuleLabel={refRuleLabel}
+        highlightedPeakEvents={resolvedPeakHighlights}
+      />,
+      false,
+      `Synchronized weekly demand, promotion weeks (≥${settings.promoThresholdPct}% cut), and observed vs. regular price (${targetEntities.length} series)`
+    );
+  }
+
   // 2. TASK 2: ACTUAL DEMAND VS EXPECTED BASELINE & HOLIDAY/PROMO DECOMPOSITION
   if (widget.vizType === 'demand_expectation') {
     const histFiltered = visibleHistWeeks.filter((w) => allowedWeeks.has(w));
@@ -342,9 +483,12 @@ export function WidgetRenderer({
         }
       });
       const denom = widget.aggregation === 'avg' ? Math.max(1, targetEntities.length) : 1;
+      const meta = getWeekMeta(wk);
       return {
         xLabel: wk.slice(2),
         fullLabel: wk,
+        isPromo: meta.isPromo,
+        seasonEvent: meta.seasonEvent,
         values: {
           actual: act / denom,
           expected: exp / denom,
@@ -372,6 +516,8 @@ export function WidgetRenderer({
         ]}
         mode="line"
         svgHeight={innerChartHeight - 24}
+        highlightedPeakEvents={resolvedPeakHighlights}
+        showPromoDots
       />,
       false,
       `Actual vs. Expected Demand & Counterfactual Regular-Price Baseline (${targetEntities.length} series)`
@@ -1041,10 +1187,13 @@ export function WidgetRenderer({
         });
       }
 
+      const meta = getWeekMeta(wk);
       return {
         xLabel: wk.slice(2),
         fullLabel: wk,
         isForecast: false,
+        isPromo: meta.isPromo,
+        seasonEvent: meta.seasonEvent,
         values: valuesMap,
       };
     });
@@ -1122,6 +1271,8 @@ export function WidgetRenderer({
         }
         isCurrency={widget.aggregation === 'count' ? false : isCurrency}
         isPct={isPct}
+        highlightedPeakEvents={resolvedPeakHighlights}
+        showPromoDots={widget.yMetric === 'units'}
       />
     );
   }

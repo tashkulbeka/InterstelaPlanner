@@ -435,7 +435,7 @@ export function buildDualMatrixDataset(
           sourceHeaders:
             f.sourceHeaders && f.sourceHeaders.length > 0
               ? f.sourceHeaders
-              : f.fieldKey === 'seasonEvent'
+              : f.fieldKey === 'seasonEvent' || f.fieldKey === 'peakHighlights'
               ? [weekCol]
               : entityCols,
         }))
@@ -797,6 +797,19 @@ export function parseUploadedDatasetBuffer(
     controlType: 'multi_checkbox',
     enabled: true,
     options: entities.map((e) => e.id),
+    updatedAt: new Date().toISOString(),
+  });
+
+  dynamicFilters.push({
+    id: `flt-${datasetId}-peaks`,
+    datasetId,
+    fieldKey: 'peakHighlights',
+    label: 'Peak Days',
+    sourceHeaders: [dateCol].filter((x): x is string => Boolean(x)),
+    role: 'dimension',
+    controlType: 'multi_checkbox',
+    enabled: true,
+    options: ['Black Friday', 'Pre-Christmas', 'Easter'],
     updatedAt: new Date().toISOString(),
   });
 
