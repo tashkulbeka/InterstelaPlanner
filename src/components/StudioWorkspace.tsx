@@ -15,6 +15,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
 import {
   DEFAULT_FILTER_DEFINITIONS,
@@ -23,10 +24,10 @@ import {
   DEFAULT_SPREADSHEET_ID,
 } from '@/data/hafenHomeDefault';
 import {
-  MODEL_CATALOG,
   evaluateEntityForecasts,
   evaluateEntityPromotions,
   exportForecastCsvString,
+  getFullModelCatalog,
 } from '@/lib/analyticsEngine';
 import {
   buildDefaultDataset,
@@ -41,6 +42,7 @@ import {
 import { AdminDataQualityPage } from '@/components/AdminDataQualityPage';
 import { AdminDatasetsPage } from '@/components/AdminDatasetsPage';
 import { AdminFilterMapPage } from '@/components/AdminFilterMapPage';
+import { AdminForecastModelsPage } from '@/components/AdminForecastModelsPage';
 import { DateHorizonControl } from '@/components/DateHorizonControl';
 import { FaqGuidePage } from '@/components/FaqGuidePage';
 import { MultiCheckboxDropdown } from '@/components/MultiCheckboxDropdown';
@@ -49,6 +51,7 @@ import { WidgetRenderer } from '@/components/WidgetRenderer';
 import type {
   BackendStatePayload,
   CanonicalDataset,
+  CustomForecastModelDef,
   EntityForecastBundle,
   EntityPromoEvaluation,
   FilterDefinition,
@@ -57,7 +60,7 @@ import type {
   SavedView,
 } from '@/types/studio';
 
-const LOCAL_CACHE_KEY = 'hh_view_studio_state_v4';
+const LOCAL_CACHE_KEY = 'hh_view_studio_state_v5';
 
 type RouteKey =
   | 'view'
@@ -65,6 +68,7 @@ type RouteKey =
   | 'datasets'
   | 'filter_map'
   | 'data_quality'
+  | 'forecast_models'
   | 'faq';
 
 export function StudioWorkspace() {
@@ -229,7 +233,12 @@ export function StudioWorkspace() {
     []
   );
 
-  // Evaluate all 10 Forecasting Models per series
+  const fullModelCatalog = useMemo(
+    () => getFullModelCatalog(settings.customModels),
+    [settings.customModels]
+  );
+
+  // Evaluate all Built-in + Custom Forecasting Models per series
   const forecastBundles = useMemo(() => {
     const map: Record<string, EntityForecastBundle> = {};
     activeDataset.entities.forEach((ent) => {
@@ -464,9 +473,9 @@ export function StudioWorkspace() {
 
   return (
     <div className="min-h-screen flex bg-canvas text-ink">
-      {/* Calm, Spacious Left Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-border bg-surface flex flex-col justify-between select-none">
-        <div className="p-5 space-y-6 overflow-y-auto">
+      {/* Static Sticky Left Sidebar */}
+      <aside className="sticky top-0 h-screen w-64 shrink-0 border-r border-border bg-surface flex flex-col select-none">
+        <div className="p-5 space-y-6 overflow-y-auto flex-1">
           {/* Brand */}
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white shadow-panel">
@@ -636,6 +645,28 @@ export function StudioWorkspace() {
 
             <button
               type="button"
+              onClick={() => setRoute('forecast_models')}
+              className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-[13px] cursor-pointer transition-all ${
+                route === 'forecast_models'
+                  ? 'bg-accent-soft text-accent font-semibold'
+                  : 'text-ink hover:bg-subtle font-medium'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <TrendingUp
+                  className={`w-4 h-4 ${
+                    route === 'forecast_models' ? 'text-accent' : 'text-muted'
+                  }`}
+                />
+                <span>Forecasting Models</span>
+              </span>
+              <span className="rounded-full bg-subtle px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums">
+                {fullModelCatalog.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setRoute('faq')}
               className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] cursor-pointer transition-all ${
                 route === 'faq'
@@ -650,16 +681,6 @@ export function StudioWorkspace() {
               />
               <span>Help & FAQ</span>
             </button>
-          </div>
-        </div>
-
-        {/* Clean Dataset Status Footer */}
-        <div className="border-t border-border bg-subtle/60 p-4 text-xs space-y-1">
-          <div className="text-[11px] font-medium text-muted">Active Dataset</div>
-          <div className="font-semibold text-ink truncate">{activeDataset.name}</div>
-          <div className="text-muted tabular-nums">
-            {activeDataset.historicalWeeks.length} periods ·{' '}
-            {activeDataset.entities.length} series
           </div>
         </div>
       </aside>
@@ -750,6 +771,49 @@ export function StudioWorkspace() {
           </main>
         )}
 
+        {route === 'forecast_models' && (
+          <main className="flex-1 p-8">
+            <AdminForecastModelsPage
+              dataset={activeDataset}
+              customModels={settings.customModels ?? []}
+              forecastBundles={forecastBundles}
+              holdoutWeeks={settings.holdoutWeeks}
+              onSaveCustomModels={(
+                nextCustom: CustomForecastModelDef[],
+                newlyCreatedId?: string
+              ) => {
+                const validCustomIds = new Set(nextCustom.map((c) => c.id));
+                const nextS: PlannerRuntimeSettings = {
+                  ...settings,
+                  customModels: nextCustom,
+                };
+                // Automatically attach newly created model to active views so it renders right away
+                const nextViews = views.map((v) => {
+                  const cleaned = v.selectedModels.filter(
+                    (mId) =>
+                      !String(mId).startsWith('custom_') ||
+                      validCustomIds.has(mId)
+                  );
+                  if (newlyCreatedId && !cleaned.includes(newlyCreatedId)) {
+                    cleaned.push(newlyCreatedId);
+                  }
+                  return { ...v, selectedModels: cleaned };
+                });
+                setSettings(nextS);
+                setViews(nextViews);
+                persistBackend(
+                  nextViews,
+                  filterDefinitions,
+                  nextS,
+                  newlyCreatedId
+                    ? 'Added custom forecasting model'
+                    : 'Updated forecasting models'
+                );
+              }}
+            />
+          </main>
+        )}
+
         {route === 'faq' && (
           <main className="flex-1 p-8">
             <FaqGuidePage />
@@ -813,8 +877,8 @@ export function StudioWorkspace() {
                   {activeView.attachedFilterKeys.includes('forecast_models') && (
                     <MultiCheckboxDropdown
                       label="Models"
-                      placeholderAll={`All (${MODEL_CATALOG.length})`}
-                      options={MODEL_CATALOG.map((m) => ({
+                      placeholderAll={`All (${fullModelCatalog.length})`}
+                      options={fullModelCatalog.map((m) => ({
                         value: m.id,
                         label: m.shortLabel,
                         colorDot: m.color,

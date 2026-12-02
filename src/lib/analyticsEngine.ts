@@ -1,7 +1,9 @@
 import { getIsoWeek, median, quantile } from '@/lib/datasetEngine';
 import type {
   AggregationMethod,
+  BuiltInForecastMethodId,
   CanonicalDataset,
+  CustomForecastModelDef,
   EntityForecastBundle,
   EntityPromoEvaluation,
   ExpectationPoint,
@@ -14,73 +16,354 @@ import type {
   WidgetConfig,
 } from '@/types/studio';
 
-export const MODEL_CATALOG: {
+export interface CatalogModelItem {
   id: ForecastMethodId;
   name: string;
   shortLabel: string;
   color: string;
-}[] = [
+  formula: string;
+  description: string;
+  isCustom?: boolean;
+}
+
+export const MODEL_CATALOG: CatalogModelItem[] = [
   {
     id: 'arimax',
     name: 'ARIMAX (Price & Seasonality)',
     shortLabel: 'ARIMAX',
     color: '#e85d04',
+    formula: 'exp(b0 + bp*ln(price) + bt*t + S52(week) + phi*error_t_1)',
+    description:
+      'Log-linear price elasticity + deterministic trend + 52-week Fourier seasonality with AR(1) error correction.',
   },
   {
     id: 'ensemble',
     name: 'Ensemble Consensus (Top-3 Blend)',
     shortLabel: 'Ensemble',
     color: '#111827',
+    formula: 'mean(Top_3_Lowest_MAPE_Models)',
+    description:
+      'Blends the top 3 lowest holdout-MAPE models per series to reduce out-of-sample variance.',
   },
   {
     id: 'holt_winters',
     name: 'Holt-Winters (Triple Seasonal)',
     shortLabel: 'Holt-Winters',
     color: '#0284c7',
+    formula: '(Level_t + h * Trend_t) + Seasonal_52(week)',
+    description:
+      'Triple exponential smoothing decomposing demand into level, local slope, and 52-week additive seasonality.',
   },
   {
     id: 'trend',
     name: 'Damped Holt Trend',
     shortLabel: 'Holt Trend',
     color: '#1b64be',
+    formula: 'Level_t + sum_{j=1..h} (phi^j * Trend_t)',
+    description:
+      'Double exponential smoothing with damping phi so multi-week projections flatten realistically.',
   },
   {
     id: 'theta',
     name: 'Theta Method (SES + Drift)',
     shortLabel: 'Theta',
     color: '#0f766e',
+    formula: '0.5 * LinearTrend(t + h) + 0.5 * SES_Curvature(t)',
+    description:
+      'M3-competition benchmark blending long-run OLS drift (theta=0) with local SES curvature (theta=2).',
   },
   {
     id: 'ses',
     name: 'Simple Exp. Smoothing (SES)',
     shortLabel: 'SES',
     color: '#15803d',
+    formula: 'alpha * y_t + (1 - alpha) * Level_{t-1}',
+    description:
+      'Geometrically decaying weighted average of past demand with grid-optimized alpha.',
   },
   {
     id: 'wma',
     name: 'Weighted Moving Average (8W)',
     shortLabel: 'Weighted MA',
     color: '#65a30d',
+    formula: '(8*y_1 + 7*y_2 + ... + 1*y_8) / 36',
+    description:
+      'Linearly weighted 8-week moving average emphasizing the most recent observations.',
   },
   {
     id: 'seasonal',
     name: 'Fourier Seasonal (52W)',
     shortLabel: 'Fourier 52W',
     color: '#b45309',
+    formula: 'Deseasonalized_SES(t) + Harmonic_52(week)',
+    description:
+      'First- and second-order 52-week sine/cosine harmonics paired with exponential smoothing.',
   },
   {
     id: 'linear',
     name: 'Linear Regression Trend',
     shortLabel: 'Linear OLS',
     color: '#be123c',
+    formula: 'intercept + slope * (t + h)',
+    description:
+      'Ordinary Least Squares straight-line projection over active historical weeks.',
   },
   {
     id: 'naive',
     name: 'Naïve (Last Observed)',
     shortLabel: 'Naïve',
     color: '#64748b',
+    formula: 'y_1',
+    description:
+      'Random-walk benchmark carrying the latest observed week forward across the horizon.',
   },
 ];
+
+export function getFullModelCatalog(
+  customModels?: CustomForecastModelDef[]
+): CatalogModelItem[] {
+  if (!customModels || customModels.length === 0) return MODEL_CATALOG;
+  const extras: CatalogModelItem[] = customModels.map((cm) => ({
+    id: cm.id,
+    name: cm.name,
+    shortLabel: cm.shortLabel || cm.name.slice(0, 14),
+    color: cm.color || '#7c3aed',
+    formula: cm.formula,
+    description: cm.description || 'User-defined custom formula model',
+    isCustom: true,
+  }));
+  return [...MODEL_CATALOG, ...extras];
+}
+
+type FormulaToken =
+  | { type: 'num'; value: number }
+  | { type: 'ident'; name: string }
+  | { type: 'op'; op: '+' | '-' | '*' | '/' | '^' }
+  | { type: 'lparen' }
+  | { type: 'rparen' }
+  | { type: 'comma' };
+
+function tokenizeFormula(expr: string): FormulaToken[] {
+  const tokens: FormulaToken[] = [];
+  let i = 0;
+  const s = expr.trim();
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (/[0-9.]/.test(ch)) {
+      let numStr = '';
+      while (i < s.length && /[0-9.]/.test(s[i])) {
+        numStr += s[i++];
+      }
+      const val = Number(numStr);
+      if (!Number.isFinite(val)) throw new Error(`Invalid number "${numStr}"`);
+      tokens.push({ type: 'num', value: val });
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(ch)) {
+      let id = '';
+      while (i < s.length && /[a-zA-Z0-9_]/.test(s[i])) {
+        id += s[i++];
+      }
+      tokens.push({ type: 'ident', name: id.toLowerCase() });
+      continue;
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/' || ch === '^') {
+      tokens.push({ type: 'op', op: ch });
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      tokens.push({ type: 'lparen' });
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      tokens.push({ type: 'rparen' });
+      i++;
+      continue;
+    }
+    if (ch === ',') {
+      tokens.push({ type: 'comma' });
+      i++;
+      continue;
+    }
+    throw new Error(`Unexpected character "${ch}"`);
+  }
+  return tokens;
+}
+
+export function evaluateFormulaExpression(
+  formula: string,
+  vars: Record<string, number>
+): number {
+  const tokens = tokenizeFormula(formula);
+  if (tokens.length === 0) return 0;
+  let pos = 0;
+
+  const parseExpr = (): number => {
+    let left = parseTerm();
+    while (
+      pos < tokens.length &&
+      tokens[pos].type === 'op' &&
+      ((tokens[pos] as { type: 'op'; op: string }).op === '+' ||
+        (tokens[pos] as { type: 'op'; op: string }).op === '-')
+    ) {
+      const op = (tokens[pos++] as { type: 'op'; op: string }).op;
+      const right = parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  };
+
+  const parseTerm = (): number => {
+    let left = parsePower();
+    while (
+      pos < tokens.length &&
+      tokens[pos].type === 'op' &&
+      ((tokens[pos] as { type: 'op'; op: string }).op === '*' ||
+        (tokens[pos] as { type: 'op'; op: string }).op === '/')
+    ) {
+      const op = (tokens[pos++] as { type: 'op'; op: string }).op;
+      const right = parsePower();
+      left = op === '*' ? left * right : Math.abs(right) < 1e-9 ? 0 : left / right;
+    }
+    return left;
+  };
+
+  const parsePower = (): number => {
+    const base = parseUnary();
+    if (
+      pos < tokens.length &&
+      tokens[pos].type === 'op' &&
+      (tokens[pos] as { type: 'op'; op: string }).op === '^'
+    ) {
+      pos++;
+      const exp = parsePower();
+      return Math.pow(base, exp);
+    }
+    return base;
+  };
+
+  const parseUnary = (): number => {
+    if (pos < tokens.length && tokens[pos].type === 'op') {
+      const op = (tokens[pos] as { type: 'op'; op: string }).op;
+      if (op === '+' || op === '-') {
+        pos++;
+        const v = parseUnary();
+        return op === '-' ? -v : v;
+      }
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): number => {
+    const tok = tokens[pos];
+    if (!tok) throw new Error('Incomplete formula');
+    if (tok.type === 'num') {
+      pos++;
+      return tok.value;
+    }
+    if (tok.type === 'lparen') {
+      pos++;
+      const v = parseExpr();
+      if (tokens[pos]?.type === 'rparen') pos++;
+      return v;
+    }
+    if (tok.type === 'ident') {
+      pos++;
+      if (tokens[pos]?.type === 'lparen') {
+        pos++;
+        const args: number[] = [];
+        if (tokens[pos]?.type !== 'rparen') {
+          args.push(parseExpr());
+          while (tokens[pos]?.type === 'comma') {
+            pos++;
+            args.push(parseExpr());
+          }
+        }
+        if (tokens[pos]?.type === 'rparen') pos++;
+        const fn = tok.name;
+        if (fn === 'max') return args.length ? Math.max(...args) : 0;
+        if (fn === 'min') return args.length ? Math.min(...args) : 0;
+        if (fn === 'abs') return Math.abs(args[0] ?? 0);
+        if (fn === 'sqrt') return Math.sqrt(Math.max(0, args[0] ?? 0));
+        if (fn === 'ln' || fn === 'log') return Math.log(Math.max(1e-6, args[0] ?? 1));
+        if (fn === 'exp') return Math.exp(Math.min(20, args[0] ?? 0));
+        if (fn === 'sin') return Math.sin(args[0] ?? 0);
+        if (fn === 'cos') return Math.cos(args[0] ?? 0);
+        if (fn === 'pow') return Math.pow(args[0] ?? 0, args[1] ?? 1);
+        if (fn === 'avg' || fn === 'mean') {
+          return args.length
+            ? args.reduce((a, b) => a + b, 0) / args.length
+            : 0;
+        }
+        throw new Error(`Unknown function "${fn}()"`);
+      }
+      if (tok.name === 'pi') return Math.PI;
+      if (tok.name in vars) return vars[tok.name];
+      throw new Error(`Unknown variable "${tok.name}"`);
+    }
+    throw new Error('Syntax error in formula');
+  };
+
+  const out = parseExpr();
+  if (pos < tokens.length) {
+    throw new Error('Unexpected trailing expression');
+  }
+  return Number.isFinite(out) ? out : 0;
+}
+
+export function validateCustomFormula(formula: string): {
+  valid: boolean;
+  sampleOutput?: number;
+  error?: string;
+} {
+  if (!formula.trim()) {
+    return { valid: false, error: 'Enter a mathematical formula.' };
+  }
+  try {
+    const sampleVars: Record<string, number> = {
+      y_1: 1200,
+      y_2: 1140,
+      y_3: 1090,
+      y_4: 1160,
+      y_52: 1250,
+      ma_4: 1147.5,
+      ma_8: 1120,
+      ma_13: 1105,
+      median_13: 1110,
+      mean_all: 1080,
+      trend: 8.5,
+      h: 1,
+      t: 93,
+      week: 15,
+      price: 28.5,
+      ref_price: 30.0,
+      price_ratio: 0.95,
+      arimax: 1210,
+      ensemble: 1195,
+      holt_winters: 1225,
+      holt_trend: 1185,
+      theta: 1180,
+      ses: 1165,
+      wma: 1170,
+      seasonal: 1205,
+      linear: 1190,
+      naive: 1200,
+    };
+    const res = evaluateFormulaExpression(formula, sampleVars);
+    return { valid: true, sampleOutput: Math.max(0, res) };
+  } catch (e) {
+    return {
+      valid: false,
+      error: e instanceof Error ? e.message : 'Invalid formula syntax',
+    };
+  }
+}
 
 export function solveLinearRegression(
   X: number[][],
@@ -620,7 +903,7 @@ export function evaluateEntityForecasts(
   const futureWeeks52 = dataset.extended52Weeks.map(getIsoWeek);
 
   const baseRuns: Record<
-    Exclude<ForecastMethodId, 'ensemble'>,
+    Exclude<BuiltInForecastMethodId, 'ensemble'>,
     {
       hold: { forecast: number[] };
       full: { fitted: number[]; forecast: number[]; summary: string };
@@ -669,12 +952,20 @@ export function evaluateEntityForecasts(
     ...arr,
   ];
 
+  const fullCatalog = getFullModelCatalog(settings.customModels);
+
   const makeEval = (
     id: ForecastMethodId,
     holdFc: number[],
     fullRun: { fitted: number[]; forecast: number[]; summary: string }
   ): ModelEvaluation => {
-    const cat = MODEL_CATALOG.find((m) => m.id === id)!;
+    const cat =
+      fullCatalog.find((m) => m.id === id) ?? {
+        id,
+        name: String(id),
+        shortLabel: String(id),
+        color: '#7c3aed',
+      };
     const stats = computeHoldoutStats(yTest, holdFc);
     return {
       methodId: id,
@@ -698,8 +989,8 @@ export function evaluateEntityForecasts(
     };
   };
 
-  const partialModels: Partial<Record<ForecastMethodId, ModelEvaluation>> = {};
-  (Object.keys(baseRuns) as Exclude<ForecastMethodId, 'ensemble'>[]).forEach((k) => {
+  const partialModels: Record<ForecastMethodId, ModelEvaluation> = {};
+  (Object.keys(baseRuns) as Exclude<BuiltInForecastMethodId, 'ensemble'>[]).forEach((k) => {
     partialModels[k] = makeEval(k, baseRuns[k].hold.forecast, baseRuns[k].full);
   });
 
@@ -711,13 +1002,13 @@ export function evaluateEntityForecasts(
 
   const ensHold = yTest.map((_, idx) => {
     const vals = top3.map(
-      (m) => baseRuns[m.methodId as Exclude<ForecastMethodId, 'ensemble'>].hold.forecast[idx] ?? 0
+      (m) => baseRuns[m.methodId as Exclude<BuiltInForecastMethodId, 'ensemble'>].hold.forecast[idx] ?? 0
     );
     return vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
   });
   const ensFitted = yFull.map((_, idx) => {
     const vals = top3.map(
-      (m) => baseRuns[m.methodId as Exclude<ForecastMethodId, 'ensemble'>].full.fitted[idx] ?? 0
+      (m) => baseRuns[m.methodId as Exclude<BuiltInForecastMethodId, 'ensemble'>].full.fitted[idx] ?? 0
     );
     return vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
   });
@@ -732,7 +1023,163 @@ export function evaluateEntityForecasts(
     summary: `Blend: ${top3.map((m) => m.shortLabel).join(' + ')}`,
   });
 
-  const models = partialModels as Record<ForecastMethodId, ModelEvaluation>;
+  // 11+. Evaluate User-Defined Custom Formula Models recursively on both holdout & 52W horizon!
+  const runCustomFormulaSeries = (
+    histY: number[],
+    histP: number[],
+    futureP: number[],
+    futureW: number[],
+    horizonLen: number,
+    formula: string,
+    mode: 'hold' | 'full'
+  ): { fitted: number[]; forecast: number[] } => {
+    const nH = histY.length;
+    const meanAll =
+      nH > 0 ? histY.reduce((a, b) => a + b, 0) / nH : 0;
+    const refPrice = median(histP.filter((v) => v > 0)) || 25;
+    // Local OLS slope
+    const ols = fitLinearOLS(histY, 1);
+    const slopeMatch = ols.summary.match(/slope=([+-]?[0-9.]+)/);
+    const slopeVal = slopeMatch ? Number(slopeMatch[1]) || 0 : 0;
+
+    const buildVarsAt = (
+      seriesSoFar: number[],
+      stepH: number,
+      wkOfYear: number,
+      priceAtStep: number,
+      stepIdxForBuiltins: number
+    ): Record<string, number> => {
+      const len = seriesSoFar.length;
+      const getLag = (lag: number) =>
+        len - lag >= 0 ? seriesSoFar[len - lag] : seriesSoFar[0] ?? 0;
+      const sliceRecent = (k: number) => seriesSoFar.slice(Math.max(0, len - k));
+      const avgArr = (arr: number[]) =>
+        arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+
+      const bVal = (mId: BuiltInForecastMethodId): number => {
+        if (mId === 'ensemble') {
+          return mode === 'hold'
+            ? ensHold[stepIdxForBuiltins] ?? getLag(1)
+            : ensForecast[stepIdxForBuiltins] ?? getLag(1);
+        }
+        return mode === 'hold'
+          ? baseRuns[mId].hold.forecast[stepIdxForBuiltins] ?? getLag(1)
+          : baseRuns[mId].full.forecast[stepIdxForBuiltins] ?? getLag(1);
+      };
+
+      const safePrice = priceAtStep > 0 ? priceAtStep : refPrice;
+      return {
+        y_1: getLag(1),
+        y_2: getLag(2),
+        y_3: getLag(3),
+        y_4: getLag(4),
+        y_52: len >= 52 ? getLag(52) : getLag(1),
+        ma_4: avgArr(sliceRecent(4)),
+        ma_8: avgArr(sliceRecent(8)),
+        ma_13: avgArr(sliceRecent(13)),
+        median_13: median(sliceRecent(13)),
+        mean_all: meanAll,
+        trend: slopeVal,
+        h: stepH,
+        t: len + 1,
+        week: wkOfYear,
+        price: safePrice,
+        ref_price: refPrice,
+        price_ratio: refPrice > 0 ? safePrice / refPrice : 1,
+        arimax: bVal('arimax'),
+        ensemble: bVal('ensemble'),
+        holt_winters: bVal('holt_winters'),
+        holt_trend: bVal('trend'),
+        theta: bVal('theta'),
+        ses: bVal('ses'),
+        wma: bVal('wma'),
+        seasonal: bVal('seasonal'),
+        linear: bVal('linear'),
+        naive: bVal('naive'),
+      };
+    };
+
+    // 1-step-ahead fitted values on history
+    const fitted: number[] = histY.map((val, idx) => {
+      if (idx === 0) return val;
+      try {
+        const sub = histY.slice(0, idx);
+        const vars = {
+          ...buildVarsAt(
+            sub,
+            1,
+            wFull[Math.min(idx, wFull.length - 1)] ?? 1,
+            histP[idx] ?? refPrice,
+            0
+          ),
+          arimax: baseRuns.arimax.full.fitted[idx] ?? val,
+          ensemble: ensFitted[idx] ?? val,
+          holt_winters: baseRuns.holt_winters.full.fitted[idx] ?? val,
+          holt_trend: baseRuns.trend.full.fitted[idx] ?? val,
+          theta: baseRuns.theta.full.fitted[idx] ?? val,
+          ses: baseRuns.ses.full.fitted[idx] ?? val,
+          wma: baseRuns.wma.full.fitted[idx] ?? val,
+          seasonal: baseRuns.seasonal.full.fitted[idx] ?? val,
+          linear: baseRuns.linear.full.fitted[idx] ?? val,
+          naive: histY[idx - 1] ?? val,
+        };
+        return Math.max(0, evaluateFormulaExpression(formula, vars));
+      } catch {
+        return val;
+      }
+    });
+
+    // Recursive multi-step forecast
+    const rolling = [...histY];
+    const forecast: number[] = [];
+    for (let h = 0; h < horizonLen; h++) {
+      let pred = rolling[rolling.length - 1] ?? 0;
+      try {
+        const vars = buildVarsAt(
+          rolling,
+          h + 1,
+          futureW[h] ?? 1,
+          futureP[h] ?? refPrice,
+          h
+        );
+        pred = Math.max(0, evaluateFormulaExpression(formula, vars));
+      } catch {
+        pred = Math.max(0, pred);
+      }
+      forecast.push(pred);
+      rolling.push(pred);
+    }
+
+    return { fitted, forecast };
+  };
+
+  for (const cm of settings.customModels ?? []) {
+    const holdCustom = runCustomFormulaSeries(
+      yTrain,
+      pTrain,
+      pTest,
+      wTest,
+      yTest.length,
+      cm.formula,
+      'hold'
+    );
+    const fullCustom = runCustomFormulaSeries(
+      yFull,
+      pFull,
+      futurePrices52,
+      futureWeeks52,
+      52,
+      cm.formula,
+      'full'
+    );
+    partialModels[cm.id] = makeEval(cm.id, holdCustom.forecast, {
+      fitted: fullCustom.fitted,
+      forecast: fullCustom.forecast,
+      summary: `Formula: ${cm.formula}`,
+    });
+  }
+
+  const models = partialModels;
   const sorted = Object.values(models).sort((a, b) => a.mape - b.mape);
 
   return {

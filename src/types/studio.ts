@@ -1,4 +1,4 @@
-export type ForecastMethodId =
+export type BuiltInForecastMethodId =
   | 'arimax'
   | 'ensemble'
   | 'holt_winters'
@@ -9,6 +9,18 @@ export type ForecastMethodId =
   | 'seasonal'
   | 'linear'
   | 'naive';
+
+export type ForecastMethodId = BuiltInForecastMethodId | string;
+
+export interface CustomForecastModelDef {
+  id: string;
+  name: string;
+  shortLabel: string;
+  color: string;
+  formula: string;
+  description?: string;
+  createdAt: string;
+}
 
 export type MissingDataHandling =
   | 'interpolate'
@@ -286,6 +298,7 @@ export interface PlannerRuntimeSettings {
   globalPriceDeltaPct: number;
   selectedModelByEntity: Record<string, ForecastMethodId>;
   weeklyPriceOverridesByEntity: Record<string, Record<number, number>>;
+  customModels?: CustomForecastModelDef[];
 }
 
 export interface BackendStatePayload {

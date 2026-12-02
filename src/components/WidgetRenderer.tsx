@@ -3,8 +3,8 @@
 import React, { useMemo, useRef } from 'react';
 import { ImageDown, Settings2, Sparkles, Trash2 } from 'lucide-react';
 import {
-  MODEL_CATALOG,
   applyAggregation,
+  getFullModelCatalog,
   getObservationMetricValue,
 } from '@/lib/analyticsEngine';
 import {
@@ -83,6 +83,10 @@ export function WidgetRenderer({
   onUpdateSettings,
 }: WidgetRendererProps) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const fullCatalog = useMemo(
+    () => getFullModelCatalog(settings.customModels),
+    [settings.customModels]
+  );
 
   const targetEntities = useMemo(() => {
     if (widget.scopedEntities && widget.scopedEntities.length > 0) {
@@ -471,14 +475,14 @@ export function WidgetRenderer({
 
     const specs: CartesianSeries[] = [
       { key: 'actual', label: 'Actual Sales', color: '#111827' },
-      ...selectedModels.map((mId) => {
-        const cat = MODEL_CATALOG.find((m) => m.id === mId)!;
-        return {
-          key: `fc_${mId}`,
+      ...selectedModels
+        .map((mId) => fullCatalog.find((m) => m.id === mId))
+        .filter((cat): cat is NonNullable<typeof cat> => Boolean(cat))
+        .map((cat) => ({
+          key: `fc_${cat.id}`,
           label: `${cat.shortLabel} (Holdout + Forecast)`,
           color: cat.color,
-        };
-      }),
+        })),
     ];
 
     return wrapCard(
@@ -719,8 +723,8 @@ export function WidgetRenderer({
 
   // 9. FORECASTING MODELS COMPARISON TABLE (Task 3: Out-of-Sample MAPE & Bias)
   if (widget.vizType === 'forecast_table') {
-    const activeModelList = MODEL_CATALOG.filter((m) =>
-      selectedModels.includes(m.id)
+    const activeModelList = fullCatalog.filter(
+      (m) => selectedModels.includes(m.id) || m.isCustom
     );
     const rows = activeModelList.map((m) => {
       let mapeSum = 0;
@@ -947,7 +951,7 @@ export function WidgetRenderer({
                           }
                           className="rounded-md border border-border bg-subtle px-2 py-1 text-xs font-medium text-ink focus:border-accent focus:outline-none"
                         >
-                          {MODEL_CATALOG.map((m) => (
+                          {fullCatalog.map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.shortLabel}
                               {m.id === b?.recommendedMethodId ? ' (Best)' : ''}
@@ -1093,14 +1097,14 @@ export function WidgetRenderer({
       { key: 'actual', label: METRIC_LABELS[widget.yMetric], color: '#111827' },
       ...(widget.includeForecast &&
       (widget.yMetric === 'units' || widget.yMetric === 'revenue')
-        ? selectedModels.map((mId) => {
-            const cat = MODEL_CATALOG.find((m) => m.id === mId)!;
-            return {
-              key: `fc_${mId}`,
+        ? selectedModels
+            .map((mId) => fullCatalog.find((m) => m.id === mId))
+            .filter((cat): cat is NonNullable<typeof cat> => Boolean(cat))
+            .map((cat) => ({
+              key: `fc_${cat.id}`,
               label: cat.shortLabel,
               color: cat.color,
-            };
-          })
+            }))
         : []),
     ];
 

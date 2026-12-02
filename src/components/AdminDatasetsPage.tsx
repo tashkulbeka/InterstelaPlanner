@@ -151,48 +151,6 @@ export function AdminDatasetsPage({
       <div className="rounded-2xl border border-border bg-surface p-6 shadow-panel space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">Available Datasets</h2>
-          <div className="flex items-center gap-3 text-xs">
-            <a
-              href="/samples/hamburg_berlin_cutlery.xlsx"
-              download="hamburg_berlin_cutlery.xlsx"
-              className="font-medium text-accent hover:underline"
-            >
-              Download Hamburg & Berlin Test (.xlsx)
-            </a>
-            <span className="text-border-strong">·</span>
-            <a
-              href="/samples/hamburg_berlin_cutlery.csv"
-              download="hamburg_berlin_cutlery.csv"
-              className="font-medium text-accent hover:underline"
-            >
-              Download Test (.csv)
-            </a>
-            <span className="text-border-strong">·</span>
-            <button
-              type="button"
-              onClick={async () => {
-                const resp = await fetch('/samples/hamburg_berlin_cutlery.csv');
-                if (resp.ok) {
-                  const buf = await resp.arrayBuffer();
-                  const parsed = parseUploadedDatasetBuffer(
-                    buf,
-                    'Hamburg & Berlin — Cutlery Collection.csv',
-                    settings.missingDataHandling,
-                    settings.referencePriceRule,
-                    settings.promoThresholdPct,
-                    'hamburg-berlin-cutlery'
-                  );
-                  onRegisterDataset(parsed, {
-                    buffer: buf,
-                    fileName: 'Hamburg & Berlin — Cutlery Collection.csv',
-                  });
-                }
-              }}
-              className="font-semibold text-accent hover:underline cursor-pointer"
-            >
-              Load Hamburg & Berlin Cutlery
-            </button>
-          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

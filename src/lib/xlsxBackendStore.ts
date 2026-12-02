@@ -136,6 +136,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       'global_price_delta_pct',
       'selected_models_json',
       'weekly_overrides_json',
+      'custom_models_json',
       'updated_at',
     ],
     [
@@ -148,6 +149,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       cfg.globalPriceDeltaPct,
       JSON.stringify(cfg.selectedModelByEntity ?? {}),
       JSON.stringify(cfg.weeklyPriceOverridesByEntity ?? {}),
+      JSON.stringify(cfg.customModels ?? []),
       state.lastSyncedAt,
     ],
   ];
@@ -236,7 +238,9 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
       const rawModels = String(r['models_csv'] || 'arimax,ensemble,trend')
         .split(',')
         .map((m) => m.trim().toLowerCase() as ForecastMethodId)
-        .filter((m): m is ForecastMethodId => VALID_MODELS.includes(m));
+        .filter((m): m is ForecastMethodId =>
+          Boolean(m) && (VALID_MODELS.includes(m) || m.startsWith('custom_'))
+        );
 
       const attachedKeys = r['attached_filters_csv']
         ? String(r['attached_filters_csv'])
@@ -304,6 +308,29 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
       });
     }
     if (parsedFilters.length > 0) out.filterDefinitions = parsedFilters;
+  }
+
+  if (wb.Sheets['ForecastConfig']) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+      wb.Sheets['ForecastConfig'],
+      { defval: '' }
+    );
+    const r = rows[0];
+    if (r) {
+      let customModels = DEFAULT_PLANNER_SETTINGS.customModels ?? [];
+      try {
+        if (r['custom_models_json']) {
+          const parsed = JSON.parse(String(r['custom_models_json']));
+          if (Array.isArray(parsed)) customModels = parsed;
+        }
+      } catch {
+        // ignore
+      }
+      out.plannerSettings = {
+        ...DEFAULT_PLANNER_SETTINGS,
+        customModels,
+      };
+    }
   }
 
   return out;
@@ -374,7 +401,7 @@ export async function loadBackendState(): Promise<BackendStatePayload> {
           lastSyncedAt: new Date().toISOString(),
           views: parsed.views,
           filterDefinitions: parsed.filterDefinitions ?? DEFAULT_FILTER_DEFINITIONS,
-          plannerSettings: DEFAULT_PLANNER_SETTINGS,
+          plannerSettings: parsed.plannerSettings ?? DEFAULT_PLANNER_SETTINGS,
         };
       }
     } catch {

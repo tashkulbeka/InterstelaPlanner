@@ -16,7 +16,7 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react';
-import { MODEL_CATALOG } from '@/lib/analyticsEngine';
+import { getFullModelCatalog } from '@/lib/analyticsEngine';
 import {
   CARD_INSET_PX,
   GRID_COLS,
@@ -248,6 +248,11 @@ export function ViewBuilderPage({
   const normalizedWidgets = useMemo(
     () => normalizeWidgetsGrid(draftView.widgets),
     [draftView.widgets]
+  );
+
+  const fullCatalog = useMemo(
+    () => getFullModelCatalog(settings.customModels),
+    [settings.customModels]
   );
 
   const [selectedWidgetId, setSelectedWidgetId] = useState<string>(
@@ -543,14 +548,14 @@ export function ViewBuilderPage({
   const addableFilterCatalog = useMemo(() => {
     const builtins = [
       { key: 'date_range', label: 'Date Range (1–52W & Calendar)' },
-      { key: 'forecast_models', label: 'Forecasting Models (10)' },
+      { key: 'forecast_models', label: `Forecasting Models (${fullCatalog.length})` },
     ];
     const custom = datasetFilters.map((f) => ({
       key: f.fieldKey,
       label: f.label,
     }));
     return [...builtins, ...custom];
-  }, [datasetFilters]);
+  }, [datasetFilters, fullCatalog.length]);
 
   const maxBottomRow = useMemo(() => {
     const baseMax = normalizedWidgets.reduce(
@@ -631,8 +636,8 @@ export function ViewBuilderPage({
             {draftView.attachedFilterKeys.includes('forecast_models') && (
               <MultiCheckboxDropdown
                 label="Models"
-                placeholderAll="All 10"
-                options={MODEL_CATALOG.map((m) => ({
+                placeholderAll={`All (${fullCatalog.length})`}
+                options={fullCatalog.map((m) => ({
                   value: m.id,
                   label: m.shortLabel,
                   colorDot: m.color,
@@ -724,15 +729,29 @@ export function ViewBuilderPage({
                 if (tpl) addVizBlock(tpl, { clientX: e.clientX, clientY: e.clientY });
               }
             }}
-            className={`flex-1 overflow-y-auto dotted-canvas p-5 transition-colors ${
-              canvasDragOver ? 'ring-2 ring-inset ring-accent/40' : ''
-            }`}
+            className="flex-1 overflow-y-auto bg-canvas p-6"
           >
+            {/* Framed Magnetic Grid Zone */}
             <div
-              ref={canvasInnerRef}
-              className="relative max-w-[1440px] mx-auto w-full"
-              style={{ height: maxBottomRow * ROW_PITCH_PX }}
+              className={`max-w-[1440px] mx-auto w-full rounded-2xl border-2 bg-surface p-3.5 shadow-card transition-all ${
+                canvasDragOver || interaction
+                  ? 'border-accent ring-4 ring-accent/10'
+                  : 'border-border-strong'
+              }`}
             >
+              <div className="flex items-center justify-between px-2.5 pb-2.5 mb-2 border-b border-border/80 text-[11px] font-medium text-muted">
+                <span>Canvas Grid Zone · 12 Magnetic Columns</span>
+                <span className="tabular-nums">
+                  {normalizedWidgets.length}{' '}
+                  {normalizedWidgets.length === 1 ? 'block' : 'blocks'} placed
+                </span>
+              </div>
+
+              <div
+                ref={canvasInnerRef}
+                className="relative w-full rounded-xl border border-dashed border-border-strong dotted-canvas overflow-hidden"
+                style={{ height: maxBottomRow * ROW_PITCH_PX }}
+              >
               {normalizedWidgets.length === 0 && (
                 <div className="absolute inset-x-0 top-12 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border-strong bg-surface/75 p-12 text-center">
                   <div className="text-base font-semibold text-ink">
@@ -860,6 +879,7 @@ export function ViewBuilderPage({
                   </div>
                 );
               })}
+              </div>
             </div>
           </div>
         </div>

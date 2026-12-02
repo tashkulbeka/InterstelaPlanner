@@ -803,4 +803,5 @@ export const DEFAULT_PLANNER_SETTINGS: PlannerRuntimeSettings = {
   globalPriceDeltaPct: 0,
   selectedModelByEntity: {},
   weeklyPriceOverridesByEntity: {},
+  customModels: [],
 };
