@@ -108,11 +108,15 @@ export function StudioWorkspace() {
         settings.referencePriceRule,
         settings.promoThresholdPct,
         filterDefinitions.filter((f) => f.datasetId === 'hafen-home-default'),
-        settings.missingDataHandlingByColumn
+        settings.missingDataHandlingByColumn,
+        settings.missingSalesHandlingByColumn,
+        settings.missingPriceHandlingByColumn
       ),
     [
       settings.missingDataHandling,
       settings.missingDataHandlingByColumn,
+      settings.missingSalesHandlingByColumn,
+      settings.missingPriceHandlingByColumn,
       settings.referencePriceRule,
       settings.promoThresholdPct,
       filterDefinitions,
@@ -129,7 +133,9 @@ export function StudioWorkspace() {
         settings.promoThresholdPct,
         item.id,
         filterDefinitions.filter((f) => f.datasetId === item.id),
-        settings.missingDataHandlingByColumn
+        settings.missingDataHandlingByColumn,
+        settings.missingSalesHandlingByColumn,
+        settings.missingPriceHandlingByColumn
       )
     );
     return [...fromBuffers, ...fallbackCustomDatasets];
@@ -138,6 +144,8 @@ export function StudioWorkspace() {
     fallbackCustomDatasets,
     settings.missingDataHandling,
     settings.missingDataHandlingByColumn,
+    settings.missingSalesHandlingByColumn,
+    settings.missingPriceHandlingByColumn,
     settings.referencePriceRule,
     settings.promoThresholdPct,
     filterDefinitions,
@@ -764,8 +772,11 @@ export function StudioWorkspace() {
             <AdminDataQualityPage
               dataset={activeDataset}
               missingDataHandling={settings.missingDataHandling}
-              missingDataHandlingByColumn={
-                settings.missingDataHandlingByColumn ?? {}
+              missingSalesHandlingByColumn={
+                settings.missingSalesHandlingByColumn ?? {}
+              }
+              missingPriceHandlingByColumn={
+                settings.missingPriceHandlingByColumn ?? {}
               }
               onChangeHandling={(method) => {
                 const nextS = { ...settings, missingDataHandling: method };
@@ -777,8 +788,12 @@ export function StudioWorkspace() {
                   `Applied ${method.replace(/_/g, ' ')}`
                 );
               }}
-              onChangeColumnHandling={(colKey, method) => {
-                const nextMap = { ...(settings.missingDataHandlingByColumn ?? {}) };
+              onChangeColumnHandling={(colKey, target, method) => {
+                const fieldKey =
+                  target === 'sales'
+                    ? 'missingSalesHandlingByColumn'
+                    : 'missingPriceHandlingByColumn';
+                const nextMap = { ...(settings[fieldKey] ?? {}) };
                 if (method === null) {
                   delete nextMap[colKey];
                 } else {
@@ -786,7 +801,7 @@ export function StudioWorkspace() {
                 }
                 const nextS = {
                   ...settings,
-                  missingDataHandlingByColumn: nextMap,
+                  [fieldKey]: nextMap,
                 };
                 setSettings(nextS);
                 persistBackend(
@@ -794,14 +809,16 @@ export function StudioWorkspace() {
                   filterDefinitions,
                   nextS,
                   method
-                    ? `${colKey}: ${method.replace(/_/g, ' ')}`
-                    : `${colKey}: reset to default`
+                    ? `${colKey} (${target}): ${method.replace(/_/g, ' ')}`
+                    : `${colKey} (${target}): reset to default`
                 );
               }}
               onResetColumnOverrides={() => {
                 const nextS = {
                   ...settings,
                   missingDataHandlingByColumn: {},
+                  missingSalesHandlingByColumn: {},
+                  missingPriceHandlingByColumn: {},
                 };
                 setSettings(nextS);
                 persistBackend(

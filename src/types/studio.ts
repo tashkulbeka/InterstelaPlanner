@@ -84,6 +84,8 @@ export interface EmptyCellMapRow {
     isEmpty: boolean;
   }[];
   emptyCount: number;
+  emptySalesCount?: number;
+  emptyPriceCount?: number;
 }
 
 export interface WeeklyObservation {
@@ -293,6 +295,8 @@ export interface PlannerRuntimeSettings {
   holdoutWeeks: 8 | 13 | 20;
   missingDataHandling: MissingDataHandling;
   missingDataHandlingByColumn?: Record<string, MissingDataHandling>;
+  missingSalesHandlingByColumn?: Record<string, MissingDataHandling>;
+  missingPriceHandlingByColumn?: Record<string, MissingDataHandling>;
   referencePriceRule: ReferencePriceRule;
   promoThresholdPct: number;
   grossMarginPct: number;

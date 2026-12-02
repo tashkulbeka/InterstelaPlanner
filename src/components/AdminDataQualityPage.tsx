@@ -7,10 +7,12 @@ import type { CanonicalDataset, MissingDataHandling } from '@/types/studio';
 interface AdminDataQualityPageProps {
   dataset: CanonicalDataset;
   missingDataHandling: MissingDataHandling;
-  missingDataHandlingByColumn: Record<string, MissingDataHandling>;
+  missingSalesHandlingByColumn: Record<string, MissingDataHandling>;
+  missingPriceHandlingByColumn: Record<string, MissingDataHandling>;
   onChangeHandling: (method: MissingDataHandling) => void;
   onChangeColumnHandling: (
     columnKey: string,
+    target: 'sales' | 'price',
     method: MissingDataHandling | null
   ) => void;
   onResetColumnOverrides: () => void;
@@ -56,7 +58,8 @@ const CLEANING_STRATEGIES: {
 export function AdminDataQualityPage({
   dataset,
   missingDataHandling,
-  missingDataHandlingByColumn,
+  missingSalesHandlingByColumn,
+  missingPriceHandlingByColumn,
   onChangeHandling,
   onChangeColumnHandling,
   onResetColumnOverrides,
@@ -65,9 +68,13 @@ export function AdminDataQualityPage({
 
   const grid = dataset.emptyCellGrid;
   const columnsWithMissing = grid.filter((r) => r.emptyCount > 0);
-  const customOverrideCount = Object.keys(missingDataHandlingByColumn).filter((k) =>
-    grid.some((r) => r.rowLabel === k)
-  ).length;
+  const customOverrideCount =
+    Object.keys(missingSalesHandlingByColumn).filter((k) =>
+      grid.some((r) => r.rowLabel === k)
+    ).length +
+    Object.keys(missingPriceHandlingByColumn).filter((k) =>
+      grid.some((r) => r.rowLabel === k)
+    ).length;
   const defaultStrategyTitle =
     CLEANING_STRATEGIES.find((s) => s.id === missingDataHandling)?.title ??
     missingDataHandling;
@@ -288,43 +295,73 @@ export function AdminDataQualityPage({
                 <tr className="border-b border-border bg-subtle text-muted">
                   <th className="py-2.5 px-3 font-semibold">Column / Series</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Empty Cells</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Completeness</th>
-                  <th className="py-2.5 px-3 font-semibold">Assigned Treatment Method</th>
+                  <th className="py-2.5 px-3 font-semibold">Missing Sales Treatment</th>
+                  <th className="py-2.5 px-3 font-semibold">Missing Price Treatment</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {columnsWithMissing.map((row) => {
-                  const override = missingDataHandlingByColumn[row.rowLabel];
-                  const rowTotal = Math.max(1, row.cells.length);
-                  const rowPct = (((rowTotal - row.emptyCount) / rowTotal) * 100).toFixed(1);
+                  const salesOverride = missingSalesHandlingByColumn[row.rowLabel];
+                  const priceOverride = missingPriceHandlingByColumn[row.rowLabel];
+                  const salesEmpty = row.emptySalesCount ?? 0;
+                  const priceEmpty = row.emptyPriceCount ?? 0;
+                  const hasCustom = Boolean(salesOverride || priceOverride);
                   return (
                     <tr key={row.rowLabel} className="hover:bg-subtle/50">
                       <td className="py-2.5 px-3 font-semibold text-ink">
                         {row.rowLabel}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-semantic-warn tabular-nums">
-                        {row.emptyCount} / {row.cells.length}
-                      </td>
-                      <td className="py-2.5 px-3 text-right text-muted tabular-nums">
-                        {rowPct}%
+                      <td className="py-2.5 px-3 text-right tabular-nums">
+                        <div className="font-semibold text-semantic-warn">
+                          {row.emptyCount} / {row.cells.length}
+                        </div>
+                        <div className="text-[11px] text-muted">
+                          {salesEmpty} sales · {priceEmpty} price
+                        </div>
                       </td>
                       <td className="py-2.5 px-3">
                         <select
-                          value={override ?? '__DEFAULT__'}
+                          value={salesOverride ?? '__DEFAULT__'}
                           onChange={(e) => {
                             const val = e.target.value;
                             onChangeColumnHandling(
                               row.rowLabel,
+                              'sales',
                               val === '__DEFAULT__'
                                 ? null
                                 : (val as MissingDataHandling)
                             );
                           }}
-                          className="ui-input w-full max-w-xs"
+                          className="ui-input w-full max-w-[210px]"
                         >
                           <option value="__DEFAULT__">
-                            Use Default ({defaultStrategyTitle})
+                            Default ({defaultStrategyTitle})
+                          </option>
+                          {CLEANING_STRATEGIES.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.title}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={priceOverride ?? '__DEFAULT__'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            onChangeColumnHandling(
+                              row.rowLabel,
+                              'price',
+                              val === '__DEFAULT__'
+                                ? null
+                                : (val as MissingDataHandling)
+                            );
+                          }}
+                          className="ui-input w-full max-w-[210px]"
+                        >
+                          <option value="__DEFAULT__">
+                            Default ({defaultStrategyTitle})
                           </option>
                           {CLEANING_STRATEGIES.map((st) => (
                             <option key={st.id} value={st.id}>
@@ -334,7 +371,7 @@ export function AdminDataQualityPage({
                         </select>
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        {override ? (
+                        {hasCustom ? (
                           <span className="inline-flex items-center rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent">
                             Custom Rule
                           </span>

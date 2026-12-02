@@ -786,6 +786,8 @@ export const DEFAULT_PLANNER_SETTINGS: PlannerRuntimeSettings = {
   holdoutWeeks: 13,
   missingDataHandling: 'interpolate',
   missingDataHandlingByColumn: {},
+  missingSalesHandlingByColumn: {},
+  missingPriceHandlingByColumn: {},
   referencePriceRule: 'rolling_75th_13w',
   promoThresholdPct: 15,
   grossMarginPct: 45,
