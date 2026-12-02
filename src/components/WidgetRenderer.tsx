@@ -14,6 +14,13 @@ import {
   PriceDemandTimelinePoint,
   PriceVsDemandTimelineChart,
   PromoPaybackSvgChart,
+  ResidualHeatmapCell,
+  ResidualHeatmapRow,
+  ResidualHeatmapSvgChart,
+  SalesSnapshotHolidayLift,
+  SalesSnapshotProductRow,
+  SalesSnapshotRegionSummary,
+  SalesSnapshotSvgChart,
   UniversalCartesianChart,
   UniversalHistogramChart,
   UniversalPieDonutChart,
@@ -464,6 +471,344 @@ export function WidgetRenderer({
       />,
       false,
       `Synchronized weekly demand, promotion weeks (≥${settings.promoThresholdPct}% cut), and observed vs. regular price (${targetEntities.length} series)`
+    );
+  }
+
+  // 1C. TASK 2: SALES & HOLIDAY SEASONALITY SNAPSHOT (Two-Panel Executive Overview)
+  if (widget.vizType === 'sales_snapshot') {
+    const REGION_PALETTE = [
+      '#1b64be',
+      '#93c5fd',
+      '#0f766e',
+      '#e85d04',
+      '#64748b',
+      '#14213d',
+    ];
+    const histWeeks = visibleHistWeeks;
+    const histSet = new Set(histWeeks);
+
+    // Discover unique products & regions dynamically in original dataset order
+    const productOrder: string[] = [];
+    const regionOrder: string[] = [];
+    targetEntities.forEach((ent) => {
+      if (!productOrder.includes(ent.product)) productOrder.push(ent.product);
+      if (!regionOrder.includes(ent.region)) regionOrder.push(ent.region);
+    });
+
+    // Overlapping Year-over-Year window when >= 53 weeks exist, else 2nd half vs. 1st half
+    const nWks = histWeeks.length;
+    let recentSet = new Set<string>();
+    let priorSet = new Set<string>();
+    let growthPrefix = 'YoY';
+    let comparisonWindowLabel = 'Overlapping YoY';
+    if (nWks >= 53) {
+      const win = Math.min(52, nWks - 52);
+      recentSet = new Set(histWeeks.slice(nWks - win, nWks));
+      priorSet = new Set(histWeeks.slice(nWks - 52 - win, nWks - 52));
+      growthPrefix = 'YoY';
+      comparisonWindowLabel = `Last ${win}W vs. prior year`;
+    } else if (nWks >= 2) {
+      const half = Math.floor(nWks / 2);
+      recentSet = new Set(histWeeks.slice(nWks - half, nWks));
+      priorSet = new Set(histWeeks.slice(0, half));
+      growthPrefix = '2H vs 1H';
+      comparisonWindowLabel = `Last ${half}W vs. prior ${half}W`;
+    }
+
+    // Build fast week->observation lookup per entity
+    const obsMapByEntity = new Map<string, Map<string, (typeof dataset.observationsByEntity)[string][number]>>();
+    targetEntities.forEach((ent) => {
+      const m = new Map<string, (typeof dataset.observationsByEntity)[string][number]>();
+      (dataset.observationsByEntity[ent.id] ?? []).forEach((o) => {
+        if (histSet.has(o.week)) m.set(o.week, o);
+      });
+      obsMapByEntity.set(ent.id, m);
+    });
+
+    const regionTotalMap = new Map<string, number>();
+    regionOrder.forEach((r) => regionTotalMap.set(r, 0));
+
+    let grandTotalUnits = 0;
+    const rawProductData = productOrder.map((prod) => {
+      const prodEnts = targetEntities.filter((e) => e.product === prod);
+      const regTotals = new Map<string, number>();
+      regionOrder.forEach((r) => regTotals.set(r, 0));
+
+      let prodTotal = 0;
+      let recentSum = 0;
+      let priorSum = 0;
+
+      // Aggregate weekly totals & holiday stats across all entities of this product
+      const weeklyAgg: {
+        week: string;
+        units: number;
+        obsPriceNum: number;
+        refPriceNum: number;
+        seasonEvent: PeakDayEvent;
+      }[] = [];
+
+      histWeeks.forEach((wk) => {
+        let wkUnits = 0;
+        let wkObsP = 0;
+        let wkRefP = 0;
+        let seasonEv: PeakDayEvent = 'Regular Week';
+        let sawObs = false;
+
+        prodEnts.forEach((ent) => {
+          const obs = obsMapByEntity.get(ent.id)?.get(wk);
+          if (!obs) return;
+          if (!sawObs) {
+            seasonEv = obs.seasonEvent;
+            sawObs = true;
+          }
+          wkUnits += obs.cleanSales;
+          wkObsP += obs.cleanSales * obs.imputedPrice;
+          wkRefP += obs.cleanSales * obs.regularPrice;
+          regTotals.set(ent.region, (regTotals.get(ent.region) ?? 0) + obs.cleanSales);
+          regionTotalMap.set(
+            ent.region,
+            (regionTotalMap.get(ent.region) ?? 0) + obs.cleanSales
+          );
+        });
+
+        prodTotal += wkUnits;
+        if (recentSet.has(wk)) recentSum += wkUnits;
+        if (priorSet.has(wk)) priorSum += wkUnits;
+        if (sawObs && wkUnits > 0) {
+          weeklyAgg.push({
+            week: wk,
+            units: wkUnits,
+            obsPriceNum: wkObsP,
+            refPriceNum: wkRefP,
+            seasonEvent: seasonEv,
+          });
+        }
+      });
+
+      grandTotalUnits += prodTotal;
+
+      // Growth label & tone
+      let growthPct: number | null = null;
+      let growthLabel = 'No prior data';
+      let growthTone: SalesSnapshotProductRow['growthTone'] = 'neutral';
+      if (priorSum > 0) {
+        growthPct = ((recentSum - priorSum) / priorSum) * 100;
+        const rounded = Math.round(growthPct);
+        const signed = `${rounded >= 0 ? '+' : ''}${rounded}%`;
+        if (Math.abs(growthPct) < 5) {
+          growthLabel = `Flat (${signed})`;
+          growthTone = 'neutral';
+        } else {
+          growthLabel = `${growthPrefix} ${signed}`;
+          growthTone = growthPct > 0 ? 'positive' : 'negative';
+        }
+      } else if (recentSum > 0) {
+        growthLabel = 'New / Ramp-up';
+        growthTone = 'positive';
+      }
+
+      // Holiday multiples vs. Regular Week average
+      const regularWeeks = weeklyAgg.filter((w) => w.seasonEvent === 'Regular Week');
+      const regularAvgUnits =
+        regularWeeks.length > 0
+          ? regularWeeks.reduce((s, w) => s + w.units, 0) / regularWeeks.length
+          : 0;
+
+      const HOLIDAYS: ('Black Friday' | 'Pre-Christmas' | 'Easter')[] = [
+        'Black Friday',
+        'Pre-Christmas',
+        'Easter',
+      ];
+      const holidayLifts: SalesSnapshotHolidayLift[] = HOLIDAYS.map((hol) => {
+        const matched = weeklyAgg.filter((w) => w.seasonEvent === hol);
+        const holUnitsSum = matched.reduce((s, w) => s + w.units, 0);
+        const holAvg = matched.length > 0 ? holUnitsSum / matched.length : 0;
+        const liftMultiple =
+          regularAvgUnits > 0 && matched.length > 0 ? holAvg / regularAvgUnits : null;
+        const obsPNum = matched.reduce((s, w) => s + w.obsPriceNum, 0);
+        const refPNum = matched.reduce((s, w) => s + w.refPriceNum, 0);
+        const avgObsPrice = holUnitsSum > 0 ? obsPNum / holUnitsSum : 0;
+        const avgRefPrice = holUnitsSum > 0 ? refPNum / holUnitsSum : 0;
+        const priceDiffPct =
+          avgRefPrice > 0 ? ((avgObsPrice - avgRefPrice) / avgRefPrice) * 100 : 0;
+        const priceRelation: SalesSnapshotHolidayLift['priceRelation'] =
+          priceDiffPct > 0.5
+            ? 'above regular price'
+            : priceDiffPct >= -1.5
+            ? 'at regular price'
+            : 'below regular price';
+
+        return {
+          holiday: hol,
+          liftMultiple,
+          holidayAvgUnits: holAvg,
+          regularAvgUnits,
+          holidayWeeksCount: matched.length,
+          avgObsPrice,
+          avgRefPrice,
+          priceDiffPct,
+          priceRelation,
+        };
+      });
+
+      return {
+        product: prod,
+        totalUnits: prodTotal,
+        regTotals,
+        growthPct,
+        growthLabel,
+        growthTone,
+        recentWindowUnits: recentSum,
+        priorWindowUnits: priorSum,
+        comparisonWindowLabel,
+        holidayLifts,
+      };
+    });
+
+    const productRows: SalesSnapshotProductRow[] = rawProductData.map((pd) => ({
+      product: pd.product,
+      totalUnits: pd.totalUnits,
+      portfolioSharePct:
+        grandTotalUnits > 0 ? (pd.totalUnits / grandTotalUnits) * 100 : 0,
+      regionSlices: regionOrder.map((reg) => {
+        const u = pd.regTotals.get(reg) ?? 0;
+        return {
+          region: reg,
+          units: u,
+          sharePct: pd.totalUnits > 0 ? (u / pd.totalUnits) * 100 : 0,
+        };
+      }),
+      growthPct: pd.growthPct,
+      growthLabel: pd.growthLabel,
+      growthTone: pd.growthTone,
+      recentWindowUnits: pd.recentWindowUnits,
+      priorWindowUnits: pd.priorWindowUnits,
+      comparisonWindowLabel: pd.comparisonWindowLabel,
+      holidayLifts: pd.holidayLifts,
+    }));
+
+    const regionSummaries: SalesSnapshotRegionSummary[] = regionOrder.map(
+      (reg, idx) => {
+        const u = regionTotalMap.get(reg) ?? 0;
+        return {
+          region: reg,
+          units: u,
+          sharePct: grandTotalUnits > 0 ? (u / grandTotalUnits) * 100 : 0,
+          color: REGION_PALETTE[idx % REGION_PALETTE.length],
+        };
+      }
+    );
+
+    return wrapCard(
+      <SalesSnapshotSvgChart
+        products={productRows}
+        regionSummaries={regionSummaries}
+        svgHeight={innerChartHeight}
+      />,
+      false,
+      `${productRows.length} products across ${regionSummaries.length} ${
+        regionSummaries.length === 1 ? 'region' : 'regions'
+      } · ${histWeeks.length}W history · ${fmtVal(grandTotalUnits)} total units`
+    );
+  }
+
+  // 1D. TASK 2: EXPECTATION ALIGNMENT MAP (Series-by-Week Residual Heatmap)
+  if (widget.vizType === 'residual_heatmap') {
+    const histFiltered = visibleHistWeeks.filter((w) => allowedWeeks.has(w));
+
+    // Order entities by product with regions paired adjacent to each other
+    const prodRank = new Map<string, number>();
+    const regRank = new Map<string, number>();
+    targetEntities.forEach((ent) => {
+      if (!prodRank.has(ent.product)) prodRank.set(ent.product, prodRank.size);
+      if (!regRank.has(ent.region)) regRank.set(ent.region, regRank.size);
+    });
+    const pairedEntities = [...targetEntities].sort((a, b) => {
+      const pDiff = (prodRank.get(a.product) ?? 0) - (prodRank.get(b.product) ?? 0);
+      if (pDiff !== 0) return pDiff;
+      return (regRank.get(a.region) ?? 0) - (regRank.get(b.region) ?? 0);
+    });
+
+    let totalActiveCells = 0;
+    let totalAlignedCells = 0;
+    let r2Sum = 0;
+    let r2Cnt = 0;
+
+    const heatmapRows: ResidualHeatmapRow[] = pairedEntities.map((ent) => {
+      const pe = promoEvaluations[ent.id];
+      const obsByWeek = new Map(
+        (dataset.observationsByEntity[ent.id] ?? []).map((o) => [o.week, o])
+      );
+
+      let rowActive = 0;
+      let rowAnom = 0;
+
+      const cells: ResidualHeatmapCell[] = histFiltered.map((wk) => {
+        const obs = obsByWeek.get(wk);
+        const ep = pe?.expectationTimeline[wk];
+        if (!obs || obs.cleanSales <= 0 || !ep) {
+          return {
+            week: wk,
+            actualUnits: obs?.cleanSales ?? 0,
+            expectedUnits: ep?.expectedUnits ?? 0,
+            zScore: null,
+            deviationPct: 0,
+            isAnomaly: false,
+            driver: 'Inactive',
+          };
+        }
+        rowActive++;
+        totalActiveCells++;
+        if (ep.isAnomaly) {
+          rowAnom++;
+        } else {
+          totalAlignedCells++;
+        }
+        return {
+          week: wk,
+          actualUnits: ep.actualUnits,
+          expectedUnits: ep.expectedUnits,
+          zScore: ep.zScore,
+          deviationPct: ep.deviationPct,
+          isAnomaly: ep.isAnomaly,
+          driver: ep.driver,
+        };
+      });
+
+      const r2 = pe?.r2 ?? pe?.rSquared ?? 0;
+      r2Sum += r2;
+      r2Cnt++;
+
+      const alignedPct =
+        rowActive > 0 ? ((rowActive - rowAnom) / rowActive) * 100 : 100;
+
+      return {
+        entityId: ent.id,
+        label: ent.label,
+        product: ent.product,
+        region: ent.region,
+        r2,
+        alignedPct,
+        anomalyCount: rowAnom,
+        activeWeeksCount: rowActive,
+        cells,
+      };
+    });
+
+    const overallAlignedPct =
+      totalActiveCells > 0 ? (totalAlignedCells / totalActiveCells) * 100 : 100;
+    const avgR2 = r2Cnt > 0 ? r2Sum / r2Cnt : 0;
+
+    return wrapCard(
+      <ResidualHeatmapSvgChart
+        rows={heatmapRows}
+        weeks={histFiltered}
+        overallAlignedPct={overallAlignedPct}
+        avgR2={avgR2}
+        svgHeight={innerChartHeight}
+      />,
+      false,
+      `Standardized log-residuals (z) across ${heatmapRows.length} series × ${histFiltered.length} weeks · Paired by product to reveal cross-regional symmetry`
     );
   }
 

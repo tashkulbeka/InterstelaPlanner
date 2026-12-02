@@ -60,7 +60,7 @@ import type {
   SavedView,
 } from '@/types/studio';
 
-const LOCAL_CACHE_KEY = 'hh_view_studio_state_v6';
+const LOCAL_CACHE_KEY = 'hh_view_studio_state_v7';
 
 type RouteKey =
   | 'view'

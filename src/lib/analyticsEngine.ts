@@ -1326,7 +1326,9 @@ export function evaluateEntityPromotions(
       o.cleanSales > 0
         ? Math.log(o.cleanSales) - Math.log(expectedAtActual)
         : 0;
-    logResiduals.push({ week: o.week, res });
+    if (o.cleanSales > 0) {
+      logResiduals.push({ week: o.week, res });
+    }
 
     return { o, expectedAtActual, regularBaseline, res };
   });
@@ -1339,8 +1341,17 @@ export function evaluateEntityPromotions(
         Math.max(1, logResiduals.length - 1)
     ) || 0.25;
 
+  let activeEvalWeeksCount = 0;
+  let anomalyWeeksCount = 0;
+
   rawPoints.forEach(({ o, expectedAtActual, regularBaseline, res }) => {
-    const z = (res - meanRes) / sdRes;
+    const isActiveWeek = o.cleanSales > 0;
+    const z = isActiveWeek ? (res - meanRes) / sdRes : 0;
+    const isAnomaly = isActiveWeek && Math.abs(z) >= 1.5;
+    if (isActiveWeek) {
+      activeEvalWeeksCount++;
+      if (isAnomaly) anomalyWeeksCount++;
+    }
     const isHoliday = o.seasonEvent !== 'Regular Week';
     const isCut = o.discountPct >= settings.promoThresholdPct;
 
@@ -1348,16 +1359,19 @@ export function evaluateEntityPromotions(
     if (isCut && isHoliday) driver = 'Price Cut + Holiday';
     else if (isCut) driver = 'Price Cut';
     else if (isHoliday) driver = 'Holiday Peak';
-    else if (Math.abs(z) >= 1.5) driver = 'Unexplained Shift';
+    else if (isAnomaly) driver = 'Unexplained Shift';
 
     expectationTimeline[o.week] = {
       week: o.week,
       actualUnits: o.cleanSales,
       expectedUnits: expectedAtActual,
       regularBaselineUnits: regularBaseline,
-      deviationPct: ((o.cleanSales - expectedAtActual) / Math.max(1, expectedAtActual)) * 100,
+      deviationPct: isActiveWeek
+        ? ((o.cleanSales - expectedAtActual) / Math.max(1, expectedAtActual)) * 100
+        : 0,
       zScore: z,
-      isAnomaly: Math.abs(z) >= 1.5,
+      z,
+      isAnomaly,
       driver,
     };
 
@@ -1397,6 +1411,11 @@ export function evaluateEntityPromotions(
     }
   });
 
+  const alignedPct =
+    activeEvalWeeksCount > 0
+      ? ((activeEvalWeeksCount - anomalyWeeksCount) / activeEvalWeeksCount) * 100
+      : 100;
+
   return {
     entityId,
     region: ent.region,
@@ -1404,6 +1423,10 @@ export function evaluateEntityPromotions(
     priceElasticity: betaPrice,
     upliftPer10PctCut,
     rSquared,
+    r2: rSquared,
+    alignedPct,
+    anomalyWeeksCount,
+    activeEvalWeeksCount,
     promoWeeksCount: promoEvents.length,
     justifiedRevCount: promoEvents.filter((p) => p.justifiesRevenue).length,
     justifiedMarginCount: promoEvents.filter((p) => p.justifiesMargin).length,

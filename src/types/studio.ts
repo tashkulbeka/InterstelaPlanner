@@ -190,6 +190,7 @@ export interface ExpectationPoint {
   regularBaselineUnits: number;
   deviationPct: number;
   zScore: number;
+  z: number;
   isAnomaly: boolean;
   driver: 'Price Cut + Holiday' | 'Price Cut' | 'Holiday Peak' | 'Unexplained Shift' | 'Normal';
 }
@@ -201,6 +202,10 @@ export interface EntityPromoEvaluation {
   priceElasticity: number;
   upliftPer10PctCut: number;
   rSquared: number;
+  r2: number;
+  alignedPct: number;
+  anomalyWeeksCount: number;
+  activeEvalWeeksCount: number;
   promoWeeksCount: number;
   justifiedRevCount: number;
   justifiedMarginCount: number;
@@ -214,6 +219,8 @@ export interface EntityPromoEvaluation {
 export type VizType =
   | 'line'
   | 'price_vs_demand'
+  | 'sales_snapshot'
+  | 'residual_heatmap'
   | 'bar'
   | 'area'
   | 'histogram'
