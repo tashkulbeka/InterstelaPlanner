@@ -1083,7 +1083,7 @@ export function ViewBuilderPage({
                 >
                   {VIZ_PALETTE.map((v) => (
                     <option key={v.type} value={v.type}>
-                      {v.label} — {v.desc}
+                      {v.label}
                     </option>
                   ))}
                 </select>
