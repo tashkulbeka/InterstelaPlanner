@@ -100,8 +100,9 @@ export function WidgetRenderer({
 }: WidgetRendererProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const fullCatalog = useMemo(
-    () => getFullModelCatalog(settings.customModels),
-    [settings.customModels]
+    () =>
+      getFullModelCatalog(settings.customModels, settings.hiddenBuiltInModels),
+    [settings.customModels, settings.hiddenBuiltInModels]
   );
 
   const targetEntities = useMemo(() => {

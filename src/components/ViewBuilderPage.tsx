@@ -326,8 +326,9 @@ export function ViewBuilderPage({
   const normalizedWidgets = livePack.packedWidgets;
 
   const fullCatalog = useMemo(
-    () => getFullModelCatalog(settings.customModels),
-    [settings.customModels]
+    () =>
+      getFullModelCatalog(settings.customModels, settings.hiddenBuiltInModels),
+    [settings.customModels, settings.hiddenBuiltInModels]
   );
 
   const canvasInnerRef = useRef<HTMLDivElement>(null);
@@ -1094,7 +1095,7 @@ export function ViewBuilderPage({
                 >
                   {VIZ_PALETTE.map((v) => (
                     <option key={v.type} value={v.type}>
-                      {v.label} — {v.desc}
+                      {v.label}
                     </option>
                   ))}
                 </select>

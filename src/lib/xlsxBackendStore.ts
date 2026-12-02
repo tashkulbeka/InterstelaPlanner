@@ -136,6 +136,9 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
     [
       'holdout_weeks',
       'missing_data_handling',
+      'missing_data_by_column_json',
+      'missing_sales_by_column_json',
+      'missing_price_by_column_json',
       'reference_price_rule',
       'promo_threshold_pct',
       'gross_margin_pct',
@@ -144,11 +147,15 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       'selected_models_json',
       'weekly_overrides_json',
       'custom_models_json',
+      'hidden_builtin_models_json',
       'updated_at',
     ],
     [
       cfg.holdoutWeeks,
       cfg.missingDataHandling,
+      JSON.stringify(cfg.missingDataHandlingByColumn ?? {}),
+      JSON.stringify(cfg.missingSalesHandlingByColumn ?? {}),
+      JSON.stringify(cfg.missingPriceHandlingByColumn ?? {}),
       cfg.referencePriceRule,
       cfg.promoThresholdPct,
       cfg.grossMarginPct,
@@ -157,6 +164,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       JSON.stringify(cfg.selectedModelByEntity ?? {}),
       JSON.stringify(cfg.weeklyPriceOverridesByEntity ?? {}),
       JSON.stringify(cfg.customModels ?? []),
+      JSON.stringify(cfg.hiddenBuiltInModels ?? []),
       state.lastSyncedAt,
     ],
   ];
@@ -317,9 +325,55 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
     const r = rows[0];
     if (r) {
       let customModels = DEFAULT_PLANNER_SETTINGS.customModels ?? [];
+      let hiddenBuiltInModels =
+        DEFAULT_PLANNER_SETTINGS.hiddenBuiltInModels ?? [];
+      try {
+        if (r['hidden_builtin_models_json']) {
+          const parsed = JSON.parse(String(r['hidden_builtin_models_json']));
+          if (Array.isArray(parsed)) hiddenBuiltInModels = parsed;
+        }
+      } catch {
+        // ignore
+      }
       let selectedModelByEntity = DEFAULT_PLANNER_SETTINGS.selectedModelByEntity;
       let weeklyPriceOverridesByEntity =
         DEFAULT_PLANNER_SETTINGS.weeklyPriceOverridesByEntity;
+      let missingDataHandlingByColumn =
+        DEFAULT_PLANNER_SETTINGS.missingDataHandlingByColumn ?? {};
+      let missingSalesHandlingByColumn =
+        DEFAULT_PLANNER_SETTINGS.missingSalesHandlingByColumn ?? {};
+      let missingPriceHandlingByColumn =
+        DEFAULT_PLANNER_SETTINGS.missingPriceHandlingByColumn ?? {};
+      try {
+        if (r['missing_data_by_column_json']) {
+          const parsed = JSON.parse(String(r['missing_data_by_column_json']));
+          if (parsed && typeof parsed === 'object') {
+            missingDataHandlingByColumn = parsed;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        if (r['missing_sales_by_column_json']) {
+          const parsed = JSON.parse(String(r['missing_sales_by_column_json']));
+          if (parsed && typeof parsed === 'object') {
+            missingSalesHandlingByColumn = parsed;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        if (r['missing_price_by_column_json']) {
+          const parsed = JSON.parse(String(r['missing_price_by_column_json']));
+          if (parsed && typeof parsed === 'object') {
+            missingPriceHandlingByColumn = parsed;
+          }
+        }
+      } catch {
+        // ignore
+      }
       try {
         if (r['custom_models_json']) {
           const parsed = JSON.parse(String(r['custom_models_json']));
@@ -357,6 +411,9 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
         missingDataHandling:
           (String(r['missing_data_handling'] || '') as PlannerRuntimeSettings['missingDataHandling']) ||
           DEFAULT_PLANNER_SETTINGS.missingDataHandling,
+        missingDataHandlingByColumn,
+        missingSalesHandlingByColumn,
+        missingPriceHandlingByColumn,
         referencePriceRule:
           (String(r['reference_price_rule'] || '') as PlannerRuntimeSettings['referencePriceRule']) ||
           DEFAULT_PLANNER_SETTINGS.referencePriceRule,
@@ -375,6 +432,7 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
         selectedModelByEntity,
         weeklyPriceOverridesByEntity,
         customModels,
+        hiddenBuiltInModels,
       };
     }
   }

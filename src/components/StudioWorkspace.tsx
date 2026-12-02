@@ -50,6 +50,7 @@ import { ViewBuilderPage } from '@/components/ViewBuilderPage';
 import { WidgetRenderer } from '@/components/WidgetRenderer';
 import type {
   BackendStatePayload,
+  BuiltInForecastMethodId,
   CanonicalDataset,
   CustomForecastModelDef,
   EntityForecastBundle,
@@ -107,10 +108,16 @@ export function StudioWorkspace() {
         settings.missingDataHandling,
         settings.referencePriceRule,
         settings.promoThresholdPct,
-        filterDefinitions.filter((f) => f.datasetId === 'hafen-home-default')
+        filterDefinitions.filter((f) => f.datasetId === 'hafen-home-default'),
+        settings.missingDataHandlingByColumn,
+        settings.missingSalesHandlingByColumn,
+        settings.missingPriceHandlingByColumn
       ),
     [
       settings.missingDataHandling,
+      settings.missingDataHandlingByColumn,
+      settings.missingSalesHandlingByColumn,
+      settings.missingPriceHandlingByColumn,
       settings.referencePriceRule,
       settings.promoThresholdPct,
       filterDefinitions,
@@ -126,7 +133,10 @@ export function StudioWorkspace() {
         settings.referencePriceRule,
         settings.promoThresholdPct,
         item.id,
-        filterDefinitions.filter((f) => f.datasetId === item.id)
+        filterDefinitions.filter((f) => f.datasetId === item.id),
+        settings.missingDataHandlingByColumn,
+        settings.missingSalesHandlingByColumn,
+        settings.missingPriceHandlingByColumn
       )
     );
     return [...fromBuffers, ...fallbackCustomDatasets];
@@ -134,6 +144,9 @@ export function StudioWorkspace() {
     customRawFiles,
     fallbackCustomDatasets,
     settings.missingDataHandling,
+    settings.missingDataHandlingByColumn,
+    settings.missingSalesHandlingByColumn,
+    settings.missingPriceHandlingByColumn,
     settings.referencePriceRule,
     settings.promoThresholdPct,
     filterDefinitions,
@@ -234,8 +247,9 @@ export function StudioWorkspace() {
   );
 
   const fullModelCatalog = useMemo(
-    () => getFullModelCatalog(settings.customModels),
-    [settings.customModels]
+    () =>
+      getFullModelCatalog(settings.customModels, settings.hiddenBuiltInModels),
+    [settings.customModels, settings.hiddenBuiltInModels]
   );
 
   // Evaluate all Built-in + Custom Forecasting Models per series
@@ -486,7 +500,7 @@ export function StudioWorkspace() {
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-ink truncate">
-                Hafen & Home
+                InterstelaPlanner
               </div>
               <div className="text-xs text-muted truncate">Analytics Studio</div>
             </div>
@@ -760,6 +774,12 @@ export function StudioWorkspace() {
             <AdminDataQualityPage
               dataset={activeDataset}
               missingDataHandling={settings.missingDataHandling}
+              missingSalesHandlingByColumn={
+                settings.missingSalesHandlingByColumn ?? {}
+              }
+              missingPriceHandlingByColumn={
+                settings.missingPriceHandlingByColumn ?? {}
+              }
               onChangeHandling={(method) => {
                 const nextS = { ...settings, missingDataHandling: method };
                 setSettings(nextS);
@@ -768,6 +788,46 @@ export function StudioWorkspace() {
                   filterDefinitions,
                   nextS,
                   `Applied ${method.replace(/_/g, ' ')}`
+                );
+              }}
+              onChangeColumnHandling={(colKey, target, method) => {
+                const fieldKey =
+                  target === 'sales'
+                    ? 'missingSalesHandlingByColumn'
+                    : 'missingPriceHandlingByColumn';
+                const nextMap = { ...(settings[fieldKey] ?? {}) };
+                if (method === null) {
+                  delete nextMap[colKey];
+                } else {
+                  nextMap[colKey] = method;
+                }
+                const nextS = {
+                  ...settings,
+                  [fieldKey]: nextMap,
+                };
+                setSettings(nextS);
+                persistBackend(
+                  views,
+                  filterDefinitions,
+                  nextS,
+                  method
+                    ? `${colKey} (${target}): ${method.replace(/_/g, ' ')}`
+                    : `${colKey} (${target}): reset to default`
+                );
+              }}
+              onResetColumnOverrides={() => {
+                const nextS = {
+                  ...settings,
+                  missingDataHandlingByColumn: {},
+                  missingSalesHandlingByColumn: {},
+                  missingPriceHandlingByColumn: {},
+                };
+                setSettings(nextS);
+                persistBackend(
+                  views,
+                  filterDefinitions,
+                  nextS,
+                  'Reset per-column missing-data rules'
                 );
               }}
             />
@@ -779,6 +839,7 @@ export function StudioWorkspace() {
             <AdminForecastModelsPage
               dataset={activeDataset}
               customModels={settings.customModels ?? []}
+              hiddenBuiltInModels={settings.hiddenBuiltInModels ?? []}
               forecastBundles={forecastBundles}
               holdoutWeeks={settings.holdoutWeeks}
               onSaveCustomModels={(
@@ -811,6 +872,35 @@ export function StudioWorkspace() {
                   newlyCreatedId
                     ? 'Added custom forecasting model'
                     : 'Updated forecasting models'
+                );
+              }}
+              onUpdateHiddenBuiltIns={(nextHidden: BuiltInForecastMethodId[]) => {
+                const hiddenSet = new Set<string>(nextHidden);
+                const nextCatalog = getFullModelCatalog(
+                  settings.customModels,
+                  nextHidden
+                );
+                const fallbackId = nextCatalog[0]?.id ?? 'arimax';
+                const nextS: PlannerRuntimeSettings = {
+                  ...settings,
+                  hiddenBuiltInModels: nextHidden,
+                };
+                const nextViews = views.map((v) => {
+                  const kept = v.selectedModels.filter((mId) => !hiddenSet.has(mId));
+                  return {
+                    ...v,
+                    selectedModels: kept.length > 0 ? kept : [fallbackId],
+                  };
+                });
+                setSettings(nextS);
+                setViews(nextViews);
+                persistBackend(
+                  nextViews,
+                  filterDefinitions,
+                  nextS,
+                  nextHidden.length === 0
+                    ? 'Restored all included forecasting models'
+                    : 'Removed forecasting model'
                 );
               }}
             />

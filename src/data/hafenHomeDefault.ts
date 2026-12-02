@@ -815,6 +815,9 @@ export const DEFAULT_SAVED_VIEWS: SavedView[] = [
 export const DEFAULT_PLANNER_SETTINGS: PlannerRuntimeSettings = {
   holdoutWeeks: 13,
   missingDataHandling: 'interpolate',
+  missingDataHandlingByColumn: {},
+  missingSalesHandlingByColumn: {},
+  missingPriceHandlingByColumn: {},
   referencePriceRule: 'rolling_75th_13w',
   promoThresholdPct: 15,
   grossMarginPct: 45,
@@ -823,4 +826,5 @@ export const DEFAULT_PLANNER_SETTINGS: PlannerRuntimeSettings = {
   selectedModelByEntity: {},
   weeklyPriceOverridesByEntity: {},
   customModels: [],
+  hiddenBuiltInModels: [],
 };

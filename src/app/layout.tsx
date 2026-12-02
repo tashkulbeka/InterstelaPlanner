@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Hafen & Home — Analytics Studio',
+  title: 'InterstelaPlanner — Analytics Studio',
   description:
     'Interactive Supply Chain Analytics, Data Quality, Visual Filter Mapping, and Custom View Builder.',
 };
