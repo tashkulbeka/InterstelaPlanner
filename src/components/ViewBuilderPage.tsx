@@ -7,6 +7,7 @@ import {
   BarChart3,
   Check,
   GitCompare,
+  Grid3x3,
   Hash,
   PieChart,
   Plus,
@@ -143,6 +144,28 @@ export const VIZ_PALETTE: {
     defaultY: 'units',
     defaultAgg: 'sum',
     icon: Target,
+  },
+  {
+    type: 'sales_snapshot',
+    label: 'Sales Snapshot',
+    desc: 'Volume & holiday lifts',
+    defaultW: 12,
+    defaultH: 10,
+    defaultX: 'product',
+    defaultY: 'units',
+    defaultAgg: 'sum',
+    icon: BarChart3,
+  },
+  {
+    type: 'residual_heatmap',
+    label: 'Alignment Map',
+    desc: 'Series-by-week z-scores',
+    defaultW: 12,
+    defaultH: 11,
+    defaultX: 'week',
+    defaultY: 'units',
+    defaultAgg: 'sum',
+    icon: Grid3x3,
   },
   {
     type: 'promo_payback',
@@ -1071,7 +1094,9 @@ export function ViewBuilderPage({
                 selectedWidget.vizType !== 'promo_table' &&
                 selectedWidget.vizType !== 'holdout_backtest' &&
                 selectedWidget.vizType !== 'promo_payback' &&
-                selectedWidget.vizType !== 'price_vs_demand' && (
+                selectedWidget.vizType !== 'price_vs_demand' &&
+                selectedWidget.vizType !== 'sales_snapshot' &&
+                selectedWidget.vizType !== 'residual_heatmap' && (
                   <div className="grid grid-cols-2 gap-2.5">
                     {selectedWidget.vizType !== 'histogram' &&
                       selectedWidget.vizType !== 'kpi' &&

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 const SLICE_PALETTE = [
   '#1b64be',
@@ -1614,6 +1614,1324 @@ export function PriceVsDemandTimelineChart({
       {/* Caption Footer Matching Reference Screenshot */}
       <div data-chart-caption className="shrink-0 pt-1 text-[11px] text-muted truncate">
         Shaded weeks: violet = Black Friday / Cyber week, red = 1–21 December, green = Easter. Regular price = {refRuleLabel} of observed price.
+      </div>
+    </div>
+  );
+}
+
+export interface SalesSnapshotRegionSlice {
+  region: string;
+  units: number;
+  sharePct: number;
+}
+
+export interface SalesSnapshotHolidayLift {
+  holiday: 'Black Friday' | 'Pre-Christmas' | 'Easter';
+  liftMultiple: number | null;
+  holidayAvgUnits: number;
+  regularAvgUnits: number;
+  holidayWeeksCount: number;
+  avgObsPrice: number;
+  avgRefPrice: number;
+  priceDiffPct: number;
+  priceRelation: 'above regular price' | 'at regular price' | 'below regular price';
+}
+
+export interface SalesSnapshotProductRow {
+  product: string;
+  totalUnits: number;
+  portfolioSharePct: number;
+  regionSlices: SalesSnapshotRegionSlice[];
+  growthPct: number | null;
+  growthLabel: string;
+  growthTone: 'positive' | 'negative' | 'neutral';
+  recentWindowUnits: number;
+  priorWindowUnits: number;
+  comparisonWindowLabel: string;
+  holidayLifts: SalesSnapshotHolidayLift[];
+}
+
+export interface SalesSnapshotRegionSummary {
+  region: string;
+  units: number;
+  sharePct: number;
+  color: string;
+}
+
+const HOLIDAY_SERIES_SPEC: {
+  key: 'Black Friday' | 'Pre-Christmas' | 'Easter';
+  color: string;
+  shortLabel: string;
+}[] = [
+  { key: 'Black Friday', color: '#e85d04', shortLabel: 'Black Friday' },
+  { key: 'Pre-Christmas', color: '#1b64be', shortLabel: 'Pre-Christmas' },
+  { key: 'Easter', color: '#0f766e', shortLabel: 'Easter' },
+];
+
+function fmtCompactUnits(v: number): string {
+  if (!Number.isFinite(v)) return '0 units';
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M units`;
+  if (abs >= 100_000) return `${Math.round(v / 1_000)}k units`;
+  if (abs >= 10_000) return `${(v / 1_000).toFixed(1)}k units`;
+  return `${Math.round(v).toLocaleString('en-US')} units`;
+}
+
+function truncateText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, Math.max(2, maxChars - 1))}…`;
+}
+
+function wrapProductLabel(text: string, maxCharsPerLine: number): string[] {
+  if (text.length <= maxCharsPerLine) return [text];
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return [truncateText(text, maxCharsPerLine)];
+  const line1: string[] = [];
+  const line2: string[] = [];
+  for (const w of words) {
+    const candidate = [...line1, w].join(' ');
+    if (line1.length === 0 || candidate.length <= maxCharsPerLine) {
+      line1.push(w);
+    } else {
+      line2.push(w);
+    }
+  }
+  if (line2.length === 0) return [truncateText(line1.join(' '), maxCharsPerLine)];
+  return [
+    truncateText(line1.join(' '), maxCharsPerLine),
+    truncateText(line2.join(' '), maxCharsPerLine),
+  ];
+}
+
+/**
+ * 7. Sales & Holiday Seasonality Snapshot (Two-Panel 12-Col Executive SVG)
+ *    - Panel A: Horizontal stacked volume by product & region + dynamic YoY / half-over-half growth
+ *    - Panel B: Grouped holiday lift multiples vs. 1x normal week + automatic peak callout box
+ */
+export function SalesSnapshotSvgChart({
+  products,
+  regionSummaries,
+  svgHeight,
+}: {
+  products: SalesSnapshotProductRow[];
+  regionSummaries: SalesSnapshotRegionSummary[];
+  svgHeight: number;
+}) {
+  const { ref, width: W } = useMeasuredWidth(1040);
+  const { ref: plotRef, height: plotBoxH } = useMeasuredHeight(svgHeight);
+  const [hoverA, setHoverA] = useState<number | null>(null);
+  const [hoverB, setHoverB] = useState<{ prodIdx: number; holIdx: number } | null>(null);
+
+  const isStacked = W < 680;
+  const H = Math.max(isStacked ? 420 : 250, plotBoxH);
+
+  if (products.length === 0) {
+    return (
+      <div
+        ref={ref}
+        style={{ height: H }}
+        className="flex items-center justify-center text-xs text-muted"
+      >
+        No historical sales in selected scope
+      </div>
+    );
+  }
+
+  const regionColorMap = new Map<string, string>();
+  regionSummaries.forEach((rs) => regionColorMap.set(rs.region, rs.color));
+
+  // Panel bounds
+  const padOuter = 8;
+  const midX = Math.round(W * 0.5);
+  const panelA = isStacked
+    ? { x: padOuter, y: 4, w: W - padOuter * 2, h: Math.floor(H * 0.48) }
+    : { x: padOuter, y: 4, w: midX - padOuter - 14, h: H - 8 };
+  const panelB = isStacked
+    ? {
+        x: padOuter,
+        y: Math.floor(H * 0.52),
+        w: W - padOuter * 2,
+        h: H - Math.floor(H * 0.52) - 4,
+      }
+    : { x: midX + 14, y: 4, w: W - midX - padOuter - 14, h: H - 8 };
+
+  // --- PANEL A GEOMETRY ---
+  const maxProdUnits = Math.max(...products.map((p) => p.totalUnits), 1);
+  const longestProdLen = Math.max(...products.map((p) => p.product.length), 8);
+  const aLabelW = Math.min(
+    Math.round(panelA.w * 0.27),
+    Math.max(72, Math.min(132, longestProdLen * 6.4 + 10))
+  );
+  const aAnnotW = Math.min(168, Math.max(122, Math.round(panelA.w * 0.31)));
+  const aTrackX = panelA.x + aLabelW + 8;
+  const aTrackW = Math.max(54, panelA.w - aLabelW - aAnnotW - 18);
+  const aBarTop = panelA.y + 50;
+  const aBarBottom = panelA.y + panelA.h - 20;
+  const aBarAreaH = Math.max(60, aBarBottom - aBarTop);
+  const aRowPitch = aBarAreaH / Math.max(1, products.length);
+  const aBarH = Math.max(12, Math.min(26, aRowPitch * 0.56));
+  const aTwoLineAnnot = aRowPitch >= 31;
+  const aMaxLabelChars = Math.max(8, Math.floor((aLabelW - 4) / 6.4));
+
+  // Legend A item positions (horizontal with graceful clamping)
+  const legendAItems: { x: number; label: string; color: string }[] = [];
+  let legAX = panelA.x;
+  regionSummaries.slice(0, 6).forEach((rs) => {
+    const lbl = `${rs.region} (${rs.sharePct.toFixed(0)}%)`;
+    const itemW = lbl.length * 6.2 + 22;
+    if (legAX + itemW <= panelA.x + panelA.w + 8 || legendAItems.length === 0) {
+      legendAItems.push({ x: legAX, label: lbl, color: rs.color });
+      legAX += itemW;
+    }
+  });
+
+  // --- PANEL B GEOMETRY ---
+  const allValidLifts: number[] = [];
+  let bestSpike: {
+    prodIdx: number;
+    holIdx: number;
+    product: string;
+    holiday: 'Black Friday' | 'Pre-Christmas' | 'Easter';
+    lift: number;
+    priceRelation: SalesSnapshotHolidayLift['priceRelation'];
+    color: string;
+  } | null = null;
+
+  products.forEach((prod, pIdx) => {
+    HOLIDAY_SERIES_SPEC.forEach((hSpec, hIdx) => {
+      const found = prod.holidayLifts.find((hl) => hl.holiday === hSpec.key);
+      if (found && found.liftMultiple !== null && Number.isFinite(found.liftMultiple)) {
+        allValidLifts.push(found.liftMultiple);
+        if (!bestSpike || found.liftMultiple > bestSpike.lift) {
+          bestSpike = {
+            prodIdx: pIdx,
+            holIdx: hIdx,
+            product: prod.product,
+            holiday: hSpec.key,
+            lift: found.liftMultiple,
+            priceRelation: found.priceRelation,
+            color: hSpec.color,
+          };
+        }
+      }
+    });
+  });
+
+  const showCallout = bestSpike !== null && (bestSpike as { lift: number }).lift >= 2.0;
+  const rawMaxLift = Math.max(1.8, ...allValidLifts);
+  const bYMax = Math.max(2.2, rawMaxLift * (showCallout ? 1.32 : 1.18));
+
+  const bPlotLeft = panelB.x + 36;
+  const bPlotRight = panelB.x + panelB.w - 8;
+  const bPlotW = Math.max(60, bPlotRight - bPlotLeft);
+  const bPlotTop = panelB.y + 52;
+  const bPlotBottom = panelB.y + panelB.h - 32;
+  const bPlotH = Math.max(60, bPlotBottom - bPlotTop);
+  const bYAt = (mult: number) =>
+    bPlotTop + bPlotH - (Math.max(0, mult) / bYMax) * bPlotH;
+
+  // Clean Y-axis ticks for Panel B
+  const yStepB = bYMax > 6 ? 2 : bYMax > 3.2 ? 1 : 0.5;
+  const bYTicks: number[] = [];
+  for (let tv = 0; tv <= bYMax + 1e-6; tv += yStepB) {
+    bYTicks.push(Number(tv.toFixed(1)));
+  }
+
+  const bGroupW = bPlotW / Math.max(1, products.length);
+  const bBarGap = bGroupW > 56 ? 3 : 2;
+  const bBarW = Math.max(
+    5,
+    Math.min(20, (bGroupW * 0.72 - bBarGap * 2) / 3)
+  );
+  const bGroupSpanW = bBarW * 3 + bBarGap * 2;
+  const bBarCenterX = (pIdx: number, hIdx: number) => {
+    const groupCenter = bPlotLeft + (pIdx + 0.5) * bGroupW;
+    const startX = groupCenter - bGroupSpanW / 2;
+    return startX + hIdx * (bBarW + bBarGap) + bBarW / 2;
+  };
+
+  // Callout geometry (smart non-overlapping side placement)
+  let calloutGeom: {
+    boxX: number;
+    boxY: number;
+    boxW: number;
+    boxH: number;
+    lineX1: number;
+    lineY1: number;
+    lineX2: number;
+    lineY2: number;
+    line1: string;
+    line2: string;
+    color: string;
+  } | null = null;
+
+  if (showCallout && bestSpike) {
+    const bs = bestSpike as {
+      prodIdx: number;
+      holIdx: number;
+      product: string;
+      holiday: 'Black Friday' | 'Pre-Christmas' | 'Easter';
+      lift: number;
+      priceRelation: SalesSnapshotHolidayLift['priceRelation'];
+      color: string;
+    };
+    const peakCX = bBarCenterX(bs.prodIdx, bs.holIdx);
+    const peakY = bYAt(bs.lift);
+    const line1 = `${truncateText(bs.product, 22)}: ${bs.lift.toFixed(1)}× normal sales`;
+    const line2 = `on ${bs.holiday} (${bs.priceRelation})`;
+    const maxLineChars = Math.max(line1.length, line2.length);
+    const boxW = Math.min(bPlotW * 0.72, Math.max(158, Math.round(maxLineChars * 5.4 + 22)));
+    const maxBoxChars = Math.max(18, Math.floor((boxW - 18) / 5.4));
+    const safeLine1 = truncateText(line1, maxBoxChars);
+    const safeLine2 = truncateText(line2, maxBoxChars + 4);
+    const boxH = 34;
+    const boxY = bPlotTop + 2;
+    const placeRight = peakCX < bPlotLeft + bPlotW * 0.52;
+    let boxX = placeRight
+      ? Math.min(bPlotRight - boxW - 2, peakCX + bBarW / 2 + 18)
+      : Math.max(bPlotLeft + 4, peakCX - bBarW / 2 - boxW - 18);
+
+    // Ensure box doesn't cover the peak bar center when space is tight (e.g., 1 product)
+    if (placeRight && boxX < peakCX + bBarW / 2 + 8) {
+      boxX = bPlotRight - boxW - 2;
+    } else if (!placeRight && boxX + boxW > peakCX - bBarW / 2 - 8) {
+      boxX = bPlotLeft + 4;
+    }
+
+    const lineX1 = boxX > peakCX ? boxX : boxX + boxW;
+    const lineY1 = boxY + boxH * 0.52;
+    const lineX2 = boxX > peakCX ? peakCX + bBarW / 2 + 3 : peakCX - bBarW / 2 - 3;
+    const lineY2 = Math.max(bPlotTop + 6, Math.min(bPlotBottom - 10, peakY + 8));
+
+    calloutGeom = {
+      boxX,
+      boxY,
+      boxW,
+      boxH,
+      lineX1,
+      lineY1,
+      lineX2,
+      lineY2,
+      line1: safeLine1,
+      line2: safeLine2,
+      color: bs.color,
+    };
+  }
+
+  const hoveredProductA = hoverA !== null ? products[hoverA] : null;
+  const hoveredHolidayB =
+    hoverB !== null
+      ? {
+          product: products[hoverB.prodIdx],
+          spec: HOLIDAY_SERIES_SPEC[hoverB.holIdx],
+          lift: products[hoverB.prodIdx]?.holidayLifts.find(
+            (hl) => hl.holiday === HOLIDAY_SERIES_SPEC[hoverB.holIdx].key
+          ),
+        }
+      : null;
+
+  const y1x = bYAt(1);
+  const bMaxCharsPerLine = Math.max(7, Math.floor((bGroupW - 6) / 6.1));
+
+  return (
+    <div ref={ref} className="w-full h-full flex flex-col select-none">
+      <div ref={plotRef} className="relative flex-1 min-h-0">
+        <svg
+          data-chart-svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          className="block w-full"
+        >
+          {/* Vertical / Horizontal Divider Between Panels */}
+          {isStacked ? (
+            <line
+              x1={padOuter}
+              x2={W - padOuter}
+              y1={Math.floor(H * 0.5)}
+              y2={Math.floor(H * 0.5)}
+              stroke="#e3e7ee"
+              strokeWidth={1}
+            />
+          ) : (
+            <line
+              x1={midX}
+              x2={midX}
+              y1={8}
+              y2={H - 8}
+              stroke="#e3e7ee"
+              strokeWidth={1}
+            />
+          )}
+
+          {/* ===================== PANEL A ===================== */}
+          <text
+            x={panelA.x}
+            y={panelA.y + 15}
+            fontSize={12.5}
+            fontWeight={600}
+            fill="#14213d"
+          >
+            A. What Sells Most? — Volume &amp; Regional Split
+          </text>
+
+          {/* Panel A Dynamic Region Legend */}
+          {legendAItems.map((it) => (
+            <g key={it.label}>
+              <rect
+                x={it.x}
+                y={panelA.y + 26}
+                width={9}
+                height={9}
+                rx={2}
+                fill={it.color}
+              />
+              <text
+                x={it.x + 13}
+                y={panelA.y + 34}
+                fontSize={10.5}
+                fontWeight={500}
+                fill="#526075"
+              >
+                {it.label}
+              </text>
+            </g>
+          ))}
+
+          {/* Panel A Horizontal Stacked Bars */}
+          {products.map((prod, idx) => {
+            const rowTop = aBarTop + idx * aRowPitch;
+            const barY = rowTop + (aRowPitch - aBarH) / 2;
+            const isHovered = hoverA === idx;
+            let cursorX = aTrackX;
+
+            const growthColor =
+              prod.growthTone === 'positive'
+                ? '#008a17'
+                : prod.growthTone === 'negative'
+                ? '#d92d20'
+                : '#526075';
+
+            return (
+              <g
+                key={prod.product}
+                className="cursor-pointer"
+                onMouseEnter={() => {
+                  setHoverA(idx);
+                  setHoverB(null);
+                }}
+                onMouseLeave={() => setHoverA(null)}
+              >
+                {/* Invisible full-row hover target */}
+                <rect
+                  x={panelA.x}
+                  y={rowTop}
+                  width={panelA.w}
+                  height={aRowPitch}
+                  rx={6}
+                  fill={isHovered ? '#f4f6f9' : 'transparent'}
+                />
+
+                {/* Product label */}
+                <text
+                  x={aTrackX - 8}
+                  y={barY + aBarH / 2 + 4}
+                  textAnchor="end"
+                  fontSize={11}
+                  fontWeight={isHovered ? 600 : 500}
+                  fill="#14213d"
+                >
+                  {truncateText(prod.product, aMaxLabelChars)}
+                </text>
+
+                {/* Subtle full-width track */}
+                <rect
+                  x={aTrackX}
+                  y={barY}
+                  width={aTrackW}
+                  height={aBarH}
+                  rx={4}
+                  fill="#f1f5f9"
+                />
+
+                {/* Stacked region segments */}
+                {prod.regionSlices.map((sl, sIdx) => {
+                  const segW = Math.max(
+                    sl.units > 0 ? 2 : 0,
+                    (sl.units / maxProdUnits) * aTrackW
+                  );
+                  const segX = cursorX;
+                  cursorX += segW;
+                  const fill = regionColorMap.get(sl.region) ?? '#1b64be';
+                  return (
+                    <rect
+                      key={sl.region}
+                      x={segX}
+                      y={barY}
+                      width={Math.max(0, segW - (sIdx < prod.regionSlices.length - 1 ? 1 : 0))}
+                      height={aBarH}
+                      rx={sIdx === 0 || sIdx === prod.regionSlices.length - 1 ? 3 : 0}
+                      fill={fill}
+                      fillOpacity={isHovered ? 1 : 0.9}
+                    />
+                  );
+                })}
+
+                {/* Right-side volume & plain-English growth annotation */}
+                {aTwoLineAnnot ? (
+                  <>
+                    <text
+                      x={aTrackX + aTrackW + 10}
+                      y={barY + aBarH / 2 - 1}
+                      fontSize={11}
+                      fontWeight={600}
+                      fill="#14213d"
+                    >
+                      {fmtCompactUnits(prod.totalUnits)} ({prod.portfolioSharePct.toFixed(1)}%)
+                    </text>
+                    <text
+                      x={aTrackX + aTrackW + 10}
+                      y={barY + aBarH / 2 + 11.5}
+                      fontSize={10.5}
+                      fontWeight={600}
+                      fill={growthColor}
+                    >
+                      {prod.growthLabel}
+                    </text>
+                  </>
+                ) : (
+                  <text
+                    x={aTrackX + aTrackW + 10}
+                    y={barY + aBarH / 2 + 3.5}
+                    fontSize={10}
+                    fontWeight={600}
+                    fill="#14213d"
+                  >
+                    {fmtCompactUnits(prod.totalUnits)} · {prod.growthLabel}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Panel A Subtle Scale Reference */}
+          <line
+            x1={aTrackX}
+            x2={aTrackX + aTrackW}
+            y1={aBarBottom + 4}
+            y2={aBarBottom + 4}
+            stroke="#e3e7ee"
+          />
+          {[0, 0.5, 1].map((frac) => (
+            <text
+              key={`atick-${frac}`}
+              x={aTrackX + frac * aTrackW}
+              y={aBarBottom + 16}
+              textAnchor={frac === 0 ? 'start' : frac === 1 ? 'end' : 'middle'}
+              fontSize={9.5}
+              fill="#64748b"
+            >
+              {fmtVal(frac * maxProdUnits)}
+            </text>
+          ))}
+
+          {/* ===================== PANEL B ===================== */}
+          <text
+            x={panelB.x}
+            y={panelB.y + 15}
+            fontSize={12.5}
+            fontWeight={600}
+            fill="#14213d"
+          >
+            B. When Do Sales Spike? — Holiday vs. Normal Week
+          </text>
+
+          {/* Panel B Holiday Legend */}
+          {(() => {
+            let lx = panelB.x;
+            return (
+              <g>
+                {HOLIDAY_SERIES_SPEC.map((hs) => {
+                  const curX = lx;
+                  lx += hs.shortLabel.length * 6.2 + 22;
+                  return (
+                    <g key={hs.key}>
+                      <rect
+                        x={curX}
+                        y={panelB.y + 26}
+                        width={9}
+                        height={9}
+                        rx={2}
+                        fill={hs.color}
+                      />
+                      <text
+                        x={curX + 13}
+                        y={panelB.y + 34}
+                        fontSize={10.5}
+                        fontWeight={500}
+                        fill="#526075"
+                      >
+                        {hs.shortLabel}
+                      </text>
+                    </g>
+                  );
+                })}
+                {lx + 68 <= panelB.x + panelB.w + 8 && (
+                  <g>
+                    <line
+                      x1={lx}
+                      x2={lx + 14}
+                      y1={panelB.y + 30.5}
+                      y2={panelB.y + 30.5}
+                      stroke="#64748b"
+                      strokeWidth={1.5}
+                      strokeDasharray="3 3"
+                    />
+                    <text
+                      x={lx + 18}
+                      y={panelB.y + 34}
+                      fontSize={10.5}
+                      fontWeight={500}
+                      fill="#526075"
+                    >
+                      1× Normal
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })()}
+
+          {/* Panel B Y-Axis Gridlines */}
+          {bYTicks.map((tv) => {
+            const y = bYAt(tv);
+            const isOne = Math.abs(tv - 1) < 0.01;
+            return (
+              <g key={`btick-${tv}`}>
+                <line
+                  x1={bPlotLeft}
+                  x2={bPlotRight}
+                  y1={y}
+                  y2={y}
+                  stroke={isOne ? '#94a3b8' : '#edf1f7'}
+                  strokeWidth={isOne ? 1.25 : 1}
+                  strokeDasharray={isOne ? '4 4' : undefined}
+                />
+                <text
+                  x={bPlotLeft - 7}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  fontSize={10.5}
+                  fontWeight={isOne ? 600 : 400}
+                  fill={isOne ? '#14213d' : '#64748b'}
+                >
+                  {tv % 1 === 0 ? `${tv}×` : `${tv.toFixed(1)}×`}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Explicit Dashed 1x (Normal) Reference Line (in case 1.0 wasn't on step) */}
+          <line
+            x1={bPlotLeft}
+            x2={bPlotRight}
+            y1={y1x}
+            y2={y1x}
+            stroke="#64748b"
+            strokeWidth={1.3}
+            strokeDasharray="4 4"
+          />
+
+          {/* Panel B Grouped Vertical Bars */}
+          {products.map((prod, pIdx) => {
+            const groupCenter = bPlotLeft + (pIdx + 0.5) * bGroupW;
+            const wrapped = wrapProductLabel(prod.product, bMaxCharsPerLine);
+            const lifts = HOLIDAY_SERIES_SPEC.map((hs) => {
+              const hl = prod.holidayLifts.find((item) => item.holiday === hs.key);
+              return hl?.liftMultiple ?? null;
+            });
+
+            return (
+              <g key={`pb-${prod.product}`}>
+                {HOLIDAY_SERIES_SPEC.map((hs, hIdx) => {
+                  const liftVal = lifts[hIdx];
+                  if (liftVal === null || !Number.isFinite(liftVal)) return null;
+                  const cx = bBarCenterX(pIdx, hIdx);
+                  const barX = cx - bBarW / 2;
+                  const barTopY = bYAt(liftVal);
+                  const barH = Math.max(2, bYAt(0) - barTopY);
+                  const isHov =
+                    hoverB?.prodIdx === pIdx && hoverB?.holIdx === hIdx;
+
+                  // Anti-collision stagger if adjacent bar inside same product also has a label near same Y
+                  let labelY = barTopY - 4;
+                  if (liftVal >= 1.4 && bBarW + bBarGap < 25) {
+                    const prevLift = hIdx > 0 ? lifts[hIdx - 1] : null;
+                    if (
+                      prevLift !== null &&
+                      prevLift >= 1.4 &&
+                      Math.abs(bYAt(prevLift) - barTopY) < 15
+                    ) {
+                      labelY = Math.min(barTopY, bYAt(prevLift)) - 15;
+                    }
+                  }
+
+                  return (
+                    <g
+                      key={`${prod.product}-${hs.key}`}
+                      className="cursor-pointer"
+                      onMouseEnter={() => {
+                        setHoverB({ prodIdx: pIdx, holIdx: hIdx });
+                        setHoverA(null);
+                      }}
+                      onMouseLeave={() => setHoverB(null)}
+                    >
+                      <rect
+                        x={barX}
+                        y={barTopY}
+                        width={bBarW}
+                        height={barH}
+                        rx={2.5}
+                        fill={hs.color}
+                        fillOpacity={isHov ? 1 : 0.88}
+                      />
+                      {liftVal >= 1.4 && (
+                        <text
+                          x={cx}
+                          y={Math.max(bPlotTop + 9, labelY)}
+                          textAnchor="middle"
+                          fontSize={9.5}
+                          fontWeight={600}
+                          fill={hs.color}
+                        >
+                          {liftVal.toFixed(1)}×
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+
+                {/* Product X-Axis Label (1 or 2 clean lines) */}
+                {wrapped.map((line, lIdx) => (
+                  <text
+                    key={`pl-${lIdx}`}
+                    x={groupCenter}
+                    y={bPlotBottom + 12 + lIdx * 12.5}
+                    textAnchor="middle"
+                    fontSize={10}
+                    fontWeight={500}
+                    fill="#526075"
+                  >
+                    {line}
+                  </text>
+                ))}
+              </g>
+            );
+          })}
+
+          {/* Panel B Baseline & Right-Side 1x Normal Pill */}
+          <line
+            x1={bPlotLeft}
+            x2={bPlotRight}
+            y1={bPlotBottom}
+            y2={bPlotBottom}
+            stroke="#cbd5e1"
+          />
+          <rect
+            x={bPlotRight - 58}
+            y={y1x - 14}
+            width={56}
+            height={12}
+            rx={3}
+            fill="#ffffff"
+            fillOpacity={0.88}
+          />
+          <text
+            x={bPlotRight - 3}
+            y={y1x - 5}
+            textAnchor="end"
+            fontSize={9}
+            fontWeight={600}
+            fill="#526075"
+          >
+            1× (Normal)
+          </text>
+
+          {/* Dynamic Highest-Spike Callout Box (only when >= 2.0x) */}
+          {calloutGeom && (
+            <g className="pointer-events-none">
+              <line
+                x1={calloutGeom.lineX1}
+                y1={calloutGeom.lineY1}
+                x2={calloutGeom.lineX2}
+                y2={calloutGeom.lineY2}
+                stroke={calloutGeom.color}
+                strokeWidth={1.2}
+                strokeDasharray="3 2"
+              />
+              <circle
+                cx={calloutGeom.lineX2}
+                cy={calloutGeom.lineY2}
+                r={2.5}
+                fill={calloutGeom.color}
+              />
+              <rect
+                x={calloutGeom.boxX}
+                y={calloutGeom.boxY}
+                width={calloutGeom.boxW}
+                height={calloutGeom.boxH}
+                rx={7}
+                fill="#ffffff"
+                fillOpacity={0.96}
+                stroke={calloutGeom.color}
+                strokeWidth={1.1}
+              />
+              <text
+                x={calloutGeom.boxX + 9}
+                y={calloutGeom.boxY + 13.5}
+                fontSize={10.5}
+                fontWeight={600}
+                fill="#14213d"
+              >
+                {calloutGeom.line1}
+              </text>
+              <text
+                x={calloutGeom.boxX + 9}
+                y={calloutGeom.boxY + 26.5}
+                fontSize={9.5}
+                fontWeight={500}
+                fill="#526075"
+              >
+                {calloutGeom.line2}
+              </text>
+            </g>
+          )}
+        </svg>
+
+        {/* Interactive Tooltip for Panel A */}
+        {hoveredProductA && (
+          <div
+            className="pointer-events-none absolute top-2 z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal tabular-nums"
+            style={{
+              left: isStacked ? 12 : midX + 16,
+              maxWidth: 260,
+            }}
+          >
+            <div className="font-semibold text-ink">
+              {hoveredProductA.product}
+            </div>
+            <div className="mt-1 space-y-0.5 text-muted">
+              <div className="flex items-center justify-between gap-4">
+                <span>Total Volume:</span>
+                <strong className="text-ink">
+                  {Math.round(hoveredProductA.totalUnits).toLocaleString('en-US')} u ({hoveredProductA.portfolioSharePct.toFixed(1)}%)
+                </strong>
+              </div>
+              {hoveredProductA.regionSlices.map((sl) => (
+                <div key={sl.region} className="flex items-center justify-between gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-2 w-2 rounded-sm"
+                      style={{ backgroundColor: regionColorMap.get(sl.region) ?? '#1b64be' }}
+                    />
+                    {sl.region}:
+                  </span>
+                  <span className="font-medium text-ink">
+                    {Math.round(sl.units).toLocaleString('en-US')} u ({sl.sharePct.toFixed(1)}%)
+                  </span>
+                </div>
+              ))}
+              <div className="pt-1 mt-1 border-t border-border/70 flex items-center justify-between gap-4">
+                <span>{hoveredProductA.comparisonWindowLabel}:</span>
+                <strong
+                  style={{
+                    color:
+                      hoveredProductA.growthTone === 'positive'
+                        ? '#008a17'
+                        : hoveredProductA.growthTone === 'negative'
+                        ? '#d92d20'
+                        : '#526075',
+                  }}
+                >
+                  {hoveredProductA.growthLabel}
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Interactive Tooltip for Panel B */}
+        {hoveredHolidayB && hoveredHolidayB.lift && (
+          <div
+            className="pointer-events-none absolute top-2 z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal tabular-nums"
+            style={{
+              left: isStacked ? 12 : 14,
+              maxWidth: 270,
+            }}
+          >
+            <div className="font-semibold text-ink">
+              {hoveredHolidayB.product.product} · {hoveredHolidayB.spec.shortLabel}
+            </div>
+            <div className="mt-1 space-y-0.5 text-muted">
+              <div className="flex items-center justify-between gap-4">
+                <span>Holiday Multiple:</span>
+                <strong style={{ color: hoveredHolidayB.spec.color }}>
+                  {hoveredHolidayB.lift.liftMultiple !== null
+                    ? `${hoveredHolidayB.lift.liftMultiple.toFixed(2)}× normal`
+                    : '—'}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span>Holiday Avg / Wk:</span>
+                <strong className="text-ink">
+                  {Math.round(hoveredHolidayB.lift.holidayAvgUnits).toLocaleString('en-US')} u ({hoveredHolidayB.lift.holidayWeeksCount}W)
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span>Normal Avg / Wk:</span>
+                <strong className="text-ink">
+                  {Math.round(hoveredHolidayB.lift.regularAvgUnits).toLocaleString('en-US')} u
+                </strong>
+              </div>
+              <div className="pt-1 mt-1 border-t border-border/70 flex items-center justify-between gap-4">
+                <span>Avg Price vs. Ref:</span>
+                <strong className="text-ink">
+                  €{hoveredHolidayB.lift.avgObsPrice.toFixed(2)} ({hoveredHolidayB.lift.priceDiffPct >= 0 ? '+' : ''}
+                  {hoveredHolidayB.lift.priceDiffPct.toFixed(1)}%)
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface ResidualHeatmapCell {
+  week: string;
+  actualUnits: number;
+  expectedUnits: number;
+  zScore: number | null;
+  deviationPct: number;
+  isAnomaly: boolean;
+  driver: string;
+}
+
+export interface ResidualHeatmapRow {
+  entityId: string;
+  label: string;
+  product: string;
+  region: string;
+  r2: number;
+  alignedPct: number;
+  anomalyCount: number;
+  activeWeeksCount: number;
+  cells: ResidualHeatmapCell[];
+}
+
+function lerpHexColor(hexA: string, hexB: string, t: number): string {
+  const clamped = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(ar + (br - ar) * clamped);
+  const g = Math.round(ag + (bg - ag) * clamped);
+  const bl = Math.round(ab + (bb - ab) * clamped);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+function zScoreToHeatmapColor(z: number | null): string {
+  if (z === null || !Number.isFinite(z)) return '#e2e8f0';
+  const zc = Math.max(-3, Math.min(3, z));
+  const absZ = Math.abs(zc);
+  if (absZ <= 0.3) return '#f1f5f9';
+  if (zc < 0) {
+    if (absZ <= 1.5) return lerpHexColor('#f1f5f9', '#93c5fd', (absZ - 0.3) / 1.2);
+    return lerpHexColor('#93c5fd', '#1d4ed8', (absZ - 1.5) / 1.5);
+  }
+  if (absZ <= 1.5) return lerpHexColor('#f1f5f9', '#fdba74', (absZ - 0.3) / 1.2);
+  return lerpHexColor('#fdba74', '#c2410c', (absZ - 1.5) / 1.5);
+}
+
+/**
+ * 8. Expectation Alignment Map — Series-by-Week Deviations (Diverging z-score Heatmap)
+ *    - Rows ordered by product with regions paired adjacent + subtle white dividers between product pairs
+ *    - Diverging scale clamped to [-3, +3]: blue (below), light neutral (aligned), orange (above), grey (inactive/0)
+ */
+export function ResidualHeatmapSvgChart({
+  rows,
+  weeks,
+  overallAlignedPct,
+  avgR2,
+  svgHeight,
+}: {
+  rows: ResidualHeatmapRow[];
+  weeks: string[];
+  overallAlignedPct: number;
+  avgR2: number;
+  svgHeight: number;
+}) {
+  const { ref, width: W } = useMeasuredWidth(1040);
+  const { ref: plotRef, height: plotBoxH } = useMeasuredHeight(svgHeight);
+  const [hovered, setHovered] = useState<{ rowIdx: number; colIdx: number } | null>(null);
+  const rawUid = useId();
+  const gradId = `resHeatmapDivGrad_${rawUid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
+  const H = Math.max(240, plotBoxH);
+
+  if (rows.length === 0 || weeks.length === 0) {
+    return (
+      <div
+        ref={ref}
+        style={{ height: H }}
+        className="flex items-center justify-center text-xs text-muted"
+      >
+        No series observations available for alignment map
+      </div>
+    );
+  }
+
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fmtMonYr = (iso: string) => {
+    const m = Number(iso.slice(5, 7));
+    const y = iso.slice(0, 4);
+    return m >= 1 && m <= 12 ? `${MONTHS[m - 1]} ${y}` : iso;
+  };
+
+  const compactHeader = W < 820;
+  const headerH = compactHeader ? 48 : 30;
+  const bottomAxisH = 24;
+
+  const longestLabelLen = Math.max(...rows.map((r) => r.label.length), 7);
+  const maxLeftCap = W >= 880 ? 196 : 152;
+  const leftLabelW = Math.min(maxLeftCap, Math.max(76, longestLabelLen * 6.3 + 16));
+  const rightStatW = Math.min(176, Math.max(146, Math.round(W * 0.16)));
+  const gridLeft = leftLabelW;
+  const gridRight = Math.max(gridLeft + 120, W - rightStatW - 10);
+  const gridW = Math.max(120, gridRight - gridLeft);
+  const gridTop = headerH + 4;
+  const gridBottom = H - bottomAxisH;
+  const gridH = Math.max(80, gridBottom - gridTop);
+
+  // Identify product-group boundaries so adjacent regions pair together visually
+  const dividerBeforeRow: boolean[] = rows.map(
+    (r, idx) => idx > 0 && r.product !== rows[idx - 1].product
+  );
+  const dividerCount = dividerBeforeRow.filter(Boolean).length;
+  const dividerGapPx = rows.length <= 12 ? 7 : 4;
+  const totalDividerPx = dividerCount * dividerGapPx;
+  const rowPitch = Math.max(11, (gridH - totalDividerPx) / Math.max(1, rows.length));
+  const cellH = Math.max(8, rowPitch - 2);
+
+  // Precompute Y coordinate for each row
+  const rowYs: number[] = [];
+  let accY = gridTop;
+  rows.forEach((_, idx) => {
+    if (dividerBeforeRow[idx]) accY += dividerGapPx;
+    rowYs.push(accY);
+    accY += rowPitch;
+  });
+
+  const colW = gridW / Math.max(1, weeks.length);
+  const cellGapX = colW >= 4.5 ? 0.9 : 0.3;
+  const maxLabelChars = Math.max(9, Math.floor((leftLabelW - 12) / 6.3));
+
+  const maxXTicks = Math.max(4, Math.floor(gridW / 92));
+  const xStep = Math.max(1, Math.ceil(weeks.length / maxXTicks));
+
+  // Legend coordinates
+  const legBarW = 128;
+  const legRightEdge = W - 8;
+  const legY = compactHeader ? 28 : 10;
+  const inactiveX = legRightEdge - 58;
+  const aboveLblX = inactiveX - 10;
+  const barRightX = aboveLblX - 54;
+  const barLeftX = barRightX - legBarW;
+
+  const hovRow = hovered !== null ? rows[hovered.rowIdx] : null;
+  const hovCell =
+    hovered !== null && hovRow ? hovRow.cells[hovered.colIdx] ?? null : null;
+
+  const summaryText = `${overallAlignedPct.toFixed(1)}% of active weeks aligned within normal range (|z| < 1.5) · Avg R² ${avgR2.toFixed(2)}`;
+
+  const getStatusInfo = (cell: ResidualHeatmapCell) => {
+    if (cell.zScore === null) {
+      return { text: 'Inactive / Zero Sales', color: '#526075' };
+    }
+    if (cell.zScore >= 1.5) {
+      return { text: 'Above Expectation (Spike)', color: '#c2410c' };
+    }
+    if (cell.zScore <= -1.5) {
+      return { text: 'Below Expectation (Dip)', color: '#1d4ed8' };
+    }
+    return { text: 'Aligned (Normal Range)', color: '#008a17' };
+  };
+
+  return (
+    <div ref={ref} className="w-full h-full flex flex-col select-none">
+      <div ref={plotRef} className="relative flex-1 min-h-0">
+        <svg
+          data-chart-svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          className="block w-full"
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#1d4ed8" />
+              <stop offset="25%" stopColor="#93c5fd" />
+              <stop offset="50%" stopColor="#f1f5f9" />
+              <stop offset="75%" stopColor="#fdba74" />
+              <stop offset="100%" stopColor="#c2410c" />
+            </linearGradient>
+          </defs>
+
+          {/* Summary Header */}
+          <text
+            x={6}
+            y={17}
+            fontSize={11.5}
+            fontWeight={600}
+            fill="#14213d"
+          >
+            {summaryText}
+          </text>
+
+          {/* Diverging Legend */}
+          <g>
+            <text
+              x={barLeftX - 6}
+              y={legY + 9}
+              textAnchor="end"
+              fontSize={10}
+              fontWeight={500}
+              fill="#1d4ed8"
+            >
+              Below Exp
+            </text>
+            <rect
+              x={barLeftX}
+              y={legY}
+              width={legBarW}
+              height={10}
+              rx={3}
+              fill={`url(#${gradId})`}
+              stroke="#e3e7ee"
+              strokeWidth={0.8}
+            />
+            <text
+              x={barLeftX + legBarW / 2}
+              y={legY + 9}
+              textAnchor="middle"
+              fontSize={8.5}
+              fontWeight={600}
+              fill="#14213d"
+            >
+              Aligned
+            </text>
+            <text
+              x={barRightX + 6}
+              y={legY + 9}
+              textAnchor="start"
+              fontSize={10}
+              fontWeight={500}
+              fill="#c2410c"
+            >
+              Above Exp
+            </text>
+            <rect
+              x={inactiveX}
+              y={legY + 0.5}
+              width={9}
+              height={9}
+              rx={2}
+              fill="#e2e8f0"
+              stroke="#cbd5e1"
+              strokeWidth={0.7}
+            />
+            <text
+              x={inactiveX + 13}
+              y={legY + 9}
+              fontSize={10}
+              fontWeight={500}
+              fill="#526075"
+            >
+              Inactive
+            </text>
+          </g>
+
+          {/* Subtle Product-Pair Dividers */}
+          {rows.map((r, rIdx) => {
+            if (!dividerBeforeRow[rIdx]) return null;
+            const divY = rowYs[rIdx] - dividerGapPx / 2 - 0.5;
+            return (
+              <line
+                key={`div-${r.entityId}`}
+                x1={6}
+                x2={W - 8}
+                y1={divY}
+                y2={divY}
+                stroke="#e3e7ee"
+                strokeWidth={1}
+              />
+            );
+          })}
+
+          {/* Rows: Label + Cells + Alignment Summary */}
+          {rows.map((row, rIdx) => {
+            const ry = rowYs[rIdx];
+            const cy = ry + (rowPitch - cellH) / 2;
+            const textY = ry + rowPitch / 2 + 3.5;
+            const isRowHov = hovered?.rowIdx === rIdx;
+            const spikeWord = row.anomalyCount === 1 ? 'spike/dip' : 'spikes/dips';
+            const alignColor =
+              row.alignedPct >= 85
+                ? '#008a17'
+                : row.alignedPct >= 75
+                ? '#14213d'
+                : '#b45309';
+
+            return (
+              <g key={row.entityId}>
+                {/* Left series label */}
+                <text
+                  x={gridLeft - 9}
+                  y={textY}
+                  textAnchor="end"
+                  fontSize={10.5}
+                  fontWeight={isRowHov ? 700 : 500}
+                  fill="#14213d"
+                >
+                  {truncateText(row.label, maxLabelChars)}
+                </text>
+
+                {/* Weekly heatmap cells */}
+                {row.cells.map((cell, cIdx) => {
+                  const cx = gridLeft + cIdx * colW;
+                  const isCellHov =
+                    hovered?.rowIdx === rIdx && hovered?.colIdx === cIdx;
+                  return (
+                    <rect
+                      key={`${row.entityId}-${cell.week}`}
+                      x={cx}
+                      y={cy}
+                      width={Math.max(1.2, colW - cellGapX)}
+                      height={cellH}
+                      rx={1.5}
+                      fill={zScoreToHeatmapColor(cell.zScore)}
+                      stroke={isCellHov ? '#14213d' : 'none'}
+                      strokeWidth={isCellHov ? 1.5 : 0}
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHovered({ rowIdx: rIdx, colIdx: cIdx })}
+                      onMouseLeave={() => setHovered(null)}
+                    />
+                  );
+                })}
+
+                {/* Right-margin compact plain-English alignment stats */}
+                <text
+                  x={gridRight + 10}
+                  y={textY}
+                  fontSize={10.5}
+                  fill="#526075"
+                >
+                  <tspan fontWeight={600} fill={alignColor}>
+                    {Math.round(row.alignedPct)}% aligned
+                  </tspan>
+                  <tspan fill="#526075">
+                    {' '}({row.anomalyCount} {spikeWord})
+                  </tspan>
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Bottom Timeline X-Axis */}
+          <line
+            x1={gridLeft}
+            x2={gridRight}
+            y1={gridBottom + 2}
+            y2={gridBottom + 2}
+            stroke="#e3e7ee"
+          />
+          {weeks.map((wk, idx) => {
+            const isLast = idx === weeks.length - 1;
+            const tooClose = !isLast && weeks.length - 1 - idx < xStep * 0.88;
+            if ((idx % xStep !== 0 || tooClose) && !isLast) return null;
+            const tx = gridLeft + (idx + 0.5) * colW;
+            return (
+              <text
+                key={`hm-x-${idx}`}
+                x={tx}
+                y={gridBottom + 16}
+                textAnchor={isLast ? 'end' : idx === 0 ? 'start' : 'middle'}
+                fontSize={10}
+                fill="#526075"
+              >
+                {fmtMonYr(wk)}
+              </text>
+            );
+          })}
+        </svg>
+
+        {/* Cell Hover Tooltip */}
+        {hovered && hovRow && hovCell && (
+          <div
+            className="pointer-events-none absolute z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal tabular-nums"
+            style={{
+              top: hovered.rowIdx < rows.length * 0.5 ? 'auto' : 38,
+              bottom: hovered.rowIdx < rows.length * 0.5 ? 28 : 'auto',
+              left: hovered.colIdx > weeks.length * 0.55 ? 'auto' : gridLeft + 8,
+              right: hovered.colIdx > weeks.length * 0.55 ? rightStatW + 16 : 'auto',
+              minWidth: 225,
+            }}
+          >
+            <div className="font-semibold text-ink">
+              {hovRow.label} · {hovCell.week}
+            </div>
+            {hovCell.zScore === null ? (
+              <div className="mt-1 text-muted">
+                Status: <strong className="text-ink">Inactive / Zero Sales</strong>
+              </div>
+            ) : (
+              <div className="mt-1 space-y-0.5 text-muted">
+                <div className="flex items-center justify-between gap-4">
+                  <span>Actual vs. Expected:</span>
+                  <strong className="text-ink">
+                    {fmtVal(hovCell.actualUnits)} u vs. {fmtVal(hovCell.expectedUnits)} u
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span>z-score / Deviation:</span>
+                  <strong className="text-ink">
+                    {hovCell.zScore >= 0 ? '+' : ''}
+                    {hovCell.zScore.toFixed(2)} ({hovCell.deviationPct >= 0 ? '+' : ''}
+                    {hovCell.deviationPct.toFixed(1)}%)
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between gap-4 pt-0.5 border-t border-border/60">
+                  <span>Status:</span>
+                  <strong style={{ color: getStatusInfo(hovCell).color }}>
+                    {getStatusInfo(hovCell).text}
+                  </strong>
+                </div>
+                {hovCell.driver !== 'Normal' && (
+                  <div className="flex items-center justify-between gap-4">
+                    <span>Context:</span>
+                    <span className="font-medium text-ink">{hovCell.driver}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
