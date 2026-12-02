@@ -317,6 +317,9 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
     const r = rows[0];
     if (r) {
       let customModels = DEFAULT_PLANNER_SETTINGS.customModels ?? [];
+      let selectedModelByEntity = DEFAULT_PLANNER_SETTINGS.selectedModelByEntity;
+      let weeklyPriceOverridesByEntity =
+        DEFAULT_PLANNER_SETTINGS.weeklyPriceOverridesByEntity;
       try {
         if (r['custom_models_json']) {
           const parsed = JSON.parse(String(r['custom_models_json']));
@@ -325,8 +328,52 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
       } catch {
         // ignore
       }
+      try {
+        if (r['selected_models_json']) {
+          const parsed = JSON.parse(String(r['selected_models_json']));
+          if (parsed && typeof parsed === 'object') selectedModelByEntity = parsed;
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        if (r['weekly_overrides_json']) {
+          const parsed = JSON.parse(String(r['weekly_overrides_json']));
+          if (parsed && typeof parsed === 'object') {
+            weeklyPriceOverridesByEntity = parsed;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      const holdNum = Number(r['holdout_weeks']);
+      const holdoutWeeks: 8 | 13 | 20 =
+        holdNum === 8 || holdNum === 13 || holdNum === 20
+          ? holdNum
+          : DEFAULT_PLANNER_SETTINGS.holdoutWeeks;
       out.plannerSettings = {
         ...DEFAULT_PLANNER_SETTINGS,
+        holdoutWeeks,
+        missingDataHandling:
+          (String(r['missing_data_handling'] || '') as PlannerRuntimeSettings['missingDataHandling']) ||
+          DEFAULT_PLANNER_SETTINGS.missingDataHandling,
+        referencePriceRule:
+          (String(r['reference_price_rule'] || '') as PlannerRuntimeSettings['referencePriceRule']) ||
+          DEFAULT_PLANNER_SETTINGS.referencePriceRule,
+        promoThresholdPct: Number.isFinite(Number(r['promo_threshold_pct'])) && Number(r['promo_threshold_pct']) > 0
+          ? Number(r['promo_threshold_pct'])
+          : DEFAULT_PLANNER_SETTINGS.promoThresholdPct,
+        grossMarginPct: Number.isFinite(Number(r['gross_margin_pct'])) && Number(r['gross_margin_pct']) > 0
+          ? Number(r['gross_margin_pct'])
+          : DEFAULT_PLANNER_SETTINGS.grossMarginPct,
+        futurePriceStrategy:
+          (String(r['future_price_strategy'] || '') as PlannerRuntimeSettings['futurePriceStrategy']) ||
+          DEFAULT_PLANNER_SETTINGS.futurePriceStrategy,
+        globalPriceDeltaPct: Number.isFinite(Number(r['global_price_delta_pct']))
+          ? Number(r['global_price_delta_pct'])
+          : DEFAULT_PLANNER_SETTINGS.globalPriceDeltaPct,
+        selectedModelByEntity,
+        weeklyPriceOverridesByEntity,
         customModels,
       };
     }
@@ -467,7 +514,7 @@ export async function saveBackendState(
           'updated_at',
         ],
         ...nextState.views.map((v) => [
-          'v2',
+          'v4',
           v.id,
           v.name,
           v.category,

@@ -347,6 +347,7 @@ export function StudioWorkspace() {
     };
     const nextViews = views.map((v) => (v.id === activeView.id ? updated : v));
     setViews(nextViews);
+    persistBackend(nextViews, filterDefinitions, settings);
   };
 
   const openNewViewBuilder = () => {
@@ -1005,6 +1006,7 @@ export function StudioWorkspace() {
                           onUpdateSettings={(patch) => {
                             const nextS = { ...settings, ...patch };
                             setSettings(nextS);
+                            persistBackend(views, filterDefinitions, nextS);
                           }}
                         />
                       </div>
@@ -1033,6 +1035,7 @@ export function StudioWorkspace() {
                           onUpdateSettings={(patch) => {
                             const nextS = { ...settings, ...patch };
                             setSettings(nextS);
+                            persistBackend(views, filterDefinitions, nextS);
                           }}
                         />
                       </div>

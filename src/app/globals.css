@@ -124,6 +124,32 @@ input[type="date"] {
   border-color: var(--border-strong);
 }
 
+/* Reusable Surface Card & Input Primitives */
+.ui-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+.ui-input {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--fg);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ui-input:focus {
+  outline: none;
+  background-color: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(27, 100, 190, 0.14);
+}
+
 /* Dotted Canvas Background for View Builder */
 .dotted-canvas {
   background-color: #f4f6fa;

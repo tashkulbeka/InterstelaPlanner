@@ -1039,7 +1039,7 @@ export function evaluateEntityForecasts(
     const refPrice = median(histP.filter((v) => v > 0)) || 25;
     // Local OLS slope
     const ols = fitLinearOLS(histY, 1);
-    const slopeMatch = ols.summary.match(/slope=([+-]?[0-9.]+)/);
+    const slopeMatch = ols.summary.match(/slope=([+-]?[0-9.]+)/i);
     const slopeVal = slopeMatch ? Number(slopeMatch[1]) || 0 : 0;
 
     const buildVarsAt = (
