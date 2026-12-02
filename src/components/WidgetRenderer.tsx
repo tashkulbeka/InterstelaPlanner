@@ -13,6 +13,9 @@ import {
   PeakDayEvent,
   PriceDemandTimelinePoint,
   PriceVsDemandTimelineChart,
+  PromoPaybackDepthBucket,
+  PromoPaybackProductRow,
+  PromoPaybackSummarySvgChart,
   PromoPaybackSvgChart,
   ResidualHeatmapCell,
   ResidualHeatmapRow,
@@ -26,6 +29,7 @@ import {
   UniversalPieDonutChart,
   UniversalScatterChart,
   exportCardSvgAsPng,
+  fmtSignedEur,
   fmtVal,
 } from '@/components/InteractiveSvgCharts';
 import type {
@@ -896,6 +900,144 @@ export function WidgetRenderer({
       />,
       false,
       `${justifiedCnt} of ${allEvs.length} discount weeks generated enough extra volume to preserve revenue`
+    );
+  }
+
+  // 3B. TASK 2: DO PRICE CUTS PAY OFF? — SALES VS. PROFIT & DISCOUNT DEPTH SUMMARY
+  if (widget.vizType === 'promo_payback_summary') {
+    const productOrder: string[] = [];
+    targetEntities.forEach((ent) => {
+      if (!productOrder.includes(ent.product)) productOrder.push(ent.product);
+    });
+
+    const allPromoRows = targetEntities
+      .flatMap((ent) => promoEvaluations[ent.id]?.promoEvents ?? [])
+      .filter((ev) => allowedWeeks.has(ev.week));
+
+    const totalPromoWeeks = allPromoRows.length;
+    const totalNetRev = allPromoRows.reduce((s, ev) => s + ev.netRevenueDelta, 0);
+    const totalNetMargin = allPromoRows.reduce((s, ev) => s + ev.netMarginDelta, 0);
+
+    const productRows: PromoPaybackProductRow[] = productOrder.map((prod) => {
+      const rows = allPromoRows.filter((ev) => ev.product === prod);
+      const promoWeeks = rows.length;
+      const netRevenueDelta = rows.reduce((s, ev) => s + ev.netRevenueDelta, 0);
+      const netMarginDelta = rows.reduce((s, ev) => s + ev.netMarginDelta, 0);
+      const revWinCount = rows.filter((ev) => ev.netRevenueDelta >= 0).length;
+      const marginWinCount = rows.filter((ev) => ev.netMarginDelta >= 0).length;
+      const avgDiscountPct =
+        promoWeeks > 0
+          ? rows.reduce((s, ev) => s + ev.discountPct, 0) / promoWeeks
+          : 0;
+      const extraUnits = rows.reduce((s, ev) => s + ev.extraUnits, 0);
+      return {
+        product: prod,
+        promoWeeks,
+        netRevenueDelta,
+        netMarginDelta,
+        revWinCount,
+        marginWinCount,
+        avgDiscountPct,
+        extraUnits,
+      };
+    });
+
+    const thr = Math.round(settings.promoThresholdPct);
+    const bucketSpecs =
+      thr < 25
+        ? [
+            {
+              key: 'mod',
+              rangeLabel: `${thr}–25% Off`,
+              tierLabel: 'Moderate',
+              match: (d: number) => d < 25,
+            },
+            {
+              key: 'heavy',
+              rangeLabel: '25–35% Off',
+              tierLabel: 'Heavy',
+              match: (d: number) => d >= 25 && d < 35,
+            },
+            {
+              key: 'deep',
+              rangeLabel: 'Over 35% Off',
+              tierLabel: 'Deep Cut',
+              match: (d: number) => d >= 35,
+            },
+          ]
+        : [
+            {
+              key: 'heavy',
+              rangeLabel: `${thr}–35% Off`,
+              tierLabel: '',
+              match: (d: number) => d < 35,
+            },
+            {
+              key: 'deep',
+              rangeLabel: '35–45% Off',
+              tierLabel: '',
+              match: (d: number) => d >= 35 && d < 45,
+            },
+            {
+              key: 'extreme',
+              rangeLabel: 'Over 45% Off',
+              tierLabel: '',
+              match: (d: number) => d >= 45,
+            },
+          ];
+
+    const depthBuckets: PromoPaybackDepthBucket[] = bucketSpecs.map((spec) => {
+      const matched = allPromoRows.filter((ev) => spec.match(ev.discountPct));
+      const count = matched.length;
+      const revWinCount = matched.filter((ev) => ev.netRevenueDelta >= 0).length;
+      const marginWinCount = matched.filter((ev) => ev.netMarginDelta >= 0).length;
+      return {
+        key: spec.key,
+        rangeLabel: spec.rangeLabel,
+        tierLabel: spec.tierLabel,
+        count,
+        revWinCount,
+        marginWinCount,
+        salesWinRatePct: count > 0 ? (revWinCount / count) * 100 : 0,
+        profitWinRatePct: count > 0 ? (marginWinCount / count) * 100 : 0,
+        netRevenueDelta: matched.reduce((s, ev) => s + ev.netRevenueDelta, 0),
+        netMarginDelta: matched.reduce((s, ev) => s + ev.netMarginDelta, 0),
+      };
+    });
+
+    const deepOver25 = allPromoRows.filter((ev) => ev.discountPct >= 25);
+    const deepOver25Count = deepOver25.length;
+    const deepOver25ProfitWins = deepOver25.filter(
+      (ev) => ev.netMarginDelta >= 0
+    ).length;
+    const deepOver25MarginDelta = deepOver25.reduce(
+      (s, ev) => s + ev.netMarginDelta,
+      0
+    );
+
+    const subtitle =
+      totalPromoWeeks > 0
+        ? `${totalPromoWeeks} Discount ${
+            totalPromoWeeks === 1 ? 'Week' : 'Weeks'
+          } Audited | ${fmtSignedEur(totalNetRev)} Sales, ${fmtSignedEur(
+            totalNetMargin
+          )} Profit (at ${settings.grossMarginPct}% margin)`
+        : `0 Discount Weeks Audited (≥${thr}% off Ref Price · at ${settings.grossMarginPct}% margin)`;
+
+    return wrapCard(
+      <PromoPaybackSummarySvgChart
+        productRows={productRows}
+        depthBuckets={depthBuckets}
+        totalPromoWeeks={totalPromoWeeks}
+        promoThresholdPct={thr}
+        grossMarginPct={settings.grossMarginPct}
+        deepOver25Count={deepOver25Count}
+        deepOver25ProfitWins={deepOver25ProfitWins}
+        deepOver25MarginDelta={deepOver25MarginDelta}
+        svgHeight={innerChartHeight}
+      />,
+      false,
+      subtitle
     );
   }
 

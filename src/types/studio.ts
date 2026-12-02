@@ -226,6 +226,7 @@ export type VizType =
   | 'scatter'
   | 'demand_expectation'
   | 'promo_payback'
+  | 'promo_payback_summary'
   | 'holdout_backtest'
   | 'kpi'
   | 'forecast_table'

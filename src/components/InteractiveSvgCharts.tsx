@@ -2937,6 +2937,1090 @@ export function ResidualHeatmapSvgChart({
   );
 }
 
+export interface PromoPaybackProductRow {
+  product: string;
+  promoWeeks: number;
+  netRevenueDelta: number;
+  netMarginDelta: number;
+  revWinCount: number;
+  marginWinCount: number;
+  avgDiscountPct: number;
+  extraUnits: number;
+}
+
+export interface PromoPaybackDepthBucket {
+  key: string;
+  rangeLabel: string;
+  tierLabel: string;
+  count: number;
+  revWinCount: number;
+  marginWinCount: number;
+  salesWinRatePct: number;
+  profitWinRatePct: number;
+  netRevenueDelta: number;
+  netMarginDelta: number;
+}
+
+export function fmtSignedEur(v: number): string {
+  if (!Number.isFinite(v) || Math.abs(v) < 0.5) return '€0';
+  const sign = v > 0 ? '+' : '-';
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000) return `${sign}€${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 10_000) return `${sign}€${Math.round(abs / 1_000)}k`;
+  if (abs >= 1_000) return `${sign}€${(abs / 1_000).toFixed(1)}k`;
+  return `${sign}€${Math.round(abs)}`;
+}
+
+/**
+ * 9. Do Price Cuts Pay Off? — Sales vs. Profit & Discount Depth (Two-Panel 12-Col Executive SVG)
+ *    - Panel A: Horizontal paired diverging bars by product (Net Sales Revenue Δ vs. Net Gross Profit Δ) centered on €0
+ *    - Panel B: Grouped vertical win-rate bars (0%-100%) by discount-depth bucket anchored to active promoThresholdPct
+ */
+export function PromoPaybackSummarySvgChart({
+  productRows,
+  depthBuckets,
+  totalPromoWeeks,
+  promoThresholdPct,
+  grossMarginPct,
+  deepOver25Count,
+  deepOver25ProfitWins,
+  deepOver25MarginDelta,
+  svgHeight,
+}: {
+  productRows: PromoPaybackProductRow[];
+  depthBuckets: PromoPaybackDepthBucket[];
+  totalPromoWeeks: number;
+  promoThresholdPct: number;
+  grossMarginPct: number;
+  deepOver25Count: number;
+  deepOver25ProfitWins: number;
+  deepOver25MarginDelta: number;
+  svgHeight: number;
+}) {
+  const { ref, width: W } = useMeasuredWidth(1040);
+  const { ref: plotRef, height: plotBoxH } = useMeasuredHeight(svgHeight);
+  const [hoverProdIdx, setHoverProdIdx] = useState<number | null>(null);
+  const [hoverBucket, setHoverBucket] = useState<{
+    bucketIdx: number;
+    metric: 'sales' | 'profit';
+  } | null>(null);
+
+  const isStacked = W < 720;
+  const H = Math.max(isStacked ? 480 : 280, plotBoxH);
+
+  if (totalPromoWeeks === 0 || productRows.length === 0) {
+    return (
+      <div ref={ref} className="w-full h-full flex flex-col select-none">
+        <div ref={plotRef} className="relative flex-1 min-h-0">
+          <svg
+            data-chart-svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            className="block w-full"
+          >
+            <rect
+              x={16}
+              y={Math.max(16, H / 2 - 44)}
+              width={Math.max(120, W - 32)}
+              height={88}
+              rx={10}
+              fill="#f8fafc"
+              stroke="#e3e7ee"
+              strokeDasharray="4 4"
+            />
+            <text
+              x={W / 2}
+              y={H / 2 - 8}
+              textAnchor="middle"
+              fontSize={12.5}
+              fontWeight={600}
+              fill="#14213d"
+            >
+              No discount weeks detected at ≥{promoThresholdPct}% off reference price
+            </text>
+            <text
+              x={W / 2}
+              y={H / 2 + 14}
+              textAnchor="middle"
+              fontSize={11}
+              fill="#64748b"
+            >
+              Lower the Promo Cut Threshold in the Audit table below, expand the active filters, or load a dataset with price reductions.
+            </text>
+          </svg>
+        </div>
+      </div>
+    );
+  }
+
+  // Panel bounds
+  const padOuter = 8;
+  const midX = Math.round(W * 0.52);
+  const panelA = isStacked
+    ? { x: padOuter, y: 4, w: W - padOuter * 2, h: Math.floor(H * 0.5) - 6 }
+    : { x: padOuter, y: 4, w: midX - padOuter - 14, h: H - 8 };
+  const panelB = isStacked
+    ? {
+        x: padOuter,
+        y: Math.floor(H * 0.5) + 4,
+        w: W - padOuter * 2,
+        h: H - Math.floor(H * 0.5) - 8,
+      }
+    : { x: midX + 14, y: 4, w: W - midX - padOuter - 14, h: H - 8 };
+
+  // --- PANEL A: Sales vs. Profit Trap Callout Check ---
+  const trapRows = productRows.filter(
+    (p) => p.promoWeeks > 0 && p.netRevenueDelta > 0 && p.netMarginDelta < 0
+  );
+  const showTrapCallout = trapRows.length > 0;
+  const trapSalesGain = trapRows.reduce((s, r) => s + r.netRevenueDelta, 0);
+  const trapProfitLoss = trapRows.reduce((s, r) => s + r.netMarginDelta, 0);
+  const trapFullText =
+    trapRows.length === 1
+      ? `Sales vs. Profit Trap: ${truncateText(trapRows[0].product, 16)} boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`
+      : `Sales vs. Profit Trap: ${trapRows.length} products boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`;
+  const trapTwoLines = trapFullText.length * 5.2 + 24 > panelA.w;
+  const trapBoxH = showTrapCallout ? (trapTwoLines ? 34 : 24) : 0;
+
+  // --- PANEL A GEOMETRY ---
+  const longestProdLen = Math.max(...productRows.map((p) => p.product.length), 8);
+  const aLabelW = Math.min(
+    Math.round(panelA.w * 0.25),
+    Math.max(82, Math.min(126, longestProdLen * 6.0 + 12))
+  );
+  const aValPadL = panelA.w >= 430 ? 54 : 48;
+  const aValPadR = panelA.w >= 430 ? 54 : 48;
+  const aBarLeftBound = panelA.x + aLabelW + aValPadL;
+  const aBarRightBound = panelA.x + panelA.w - aValPadR;
+  const aBarSpanW = Math.max(70, aBarRightBound - aBarLeftBound);
+
+  const aPlotTop = panelA.y + 48;
+  const aAxisGap = 20;
+  const aPlotBottom =
+    panelA.y + panelA.h - aAxisGap - (showTrapCallout ? trapBoxH + 8 : 4);
+  const aPlotH = Math.max(70, aPlotBottom - aPlotTop);
+  const aRowPitch = aPlotH / Math.max(1, productRows.length);
+  const aBarH = Math.max(5.5, Math.min(10.5, (aRowPitch - 9) / 2));
+  const aBarPairGap = Math.max(1.5, Math.min(2.5, aRowPitch * 0.06));
+  const aTwoLineLabel = aRowPitch >= 30;
+  const aMaxLabelChars = Math.max(8, Math.floor((aLabelW - 8) / 6.0));
+
+  const allAValues = productRows.flatMap((p) => [
+    p.netRevenueDelta,
+    p.netMarginDelta,
+  ]);
+  const rawMinA = Math.min(0, ...allAValues);
+  const rawMaxA = Math.max(0, ...allAValues);
+  let negSpan = Math.abs(rawMinA) * 1.06;
+  let posSpan = Math.abs(rawMaxA) * 1.06;
+  if (negSpan + posSpan < 1) {
+    negSpan = 1000;
+    posSpan = 1000;
+  } else {
+    const totalRaw = negSpan + posSpan;
+    if (negSpan > 0 && negSpan < totalRaw * 0.08) negSpan = totalRaw * 0.08;
+    if (posSpan > 0 && posSpan < totalRaw * 0.08) posSpan = totalRaw * 0.08;
+  }
+  const xAtA = (val: number) =>
+    aBarLeftBound + ((val + negSpan) / (negSpan + posSpan)) * aBarSpanW;
+  const zeroX = xAtA(0);
+
+  // Clean Panel A X-axis ticks (guaranteed non-overlapping)
+  const aAxisTicks: { x: number; label: string; isZero?: boolean; anchor: 'start' | 'middle' | 'end' }[] = [
+    { x: zeroX, label: '€0', isZero: true, anchor: 'middle' },
+  ];
+  if (rawMinA < -1 && zeroX - aBarLeftBound >= 52) {
+    aAxisTicks.push({
+      x: aBarLeftBound,
+      label: fmtSignedEur(-negSpan),
+      anchor: 'start',
+    });
+  }
+  if (rawMaxA > 1 && aBarRightBound - zeroX >= 52) {
+    aAxisTicks.push({
+      x: aBarRightBound,
+      label: fmtSignedEur(posSpan),
+      anchor: 'end',
+    });
+  }
+
+  // --- PANEL B: Deep-Cut Failure Callout Check ---
+  const deepProfitWinRate =
+    deepOver25Count > 0 ? (deepOver25ProfitWins / deepOver25Count) * 100 : 100;
+  const showDeepCallout = deepOver25Count > 0 && deepProfitWinRate < 20;
+  const deepLine1 = `${deepOver25ProfitWins} of ${deepOver25Count} discounts over 25% off increased profit`;
+  const deepLine2 = `(${fmtSignedEur(deepOver25MarginDelta)} ${
+    deepOver25MarginDelta < 0 ? 'margin lost' : 'net margin'
+  })`;
+
+  // --- PANEL B GEOMETRY ---
+  const bPlotLeft = panelB.x + 36;
+  const bPlotRight = panelB.x + panelB.w - 10;
+  const bPlotW = Math.max(100, bPlotRight - bPlotLeft);
+  const bPlotTop = panelB.y + 52;
+  const bAxisLabelH = 38;
+
+  // Test if floating callout fits cleanly above buckets 1 & 2 without touching bar % labels
+  const rightBucketsMaxPct = Math.max(
+    0,
+    ...depthBuckets.slice(1).flatMap((b) => [b.salesWinRatePct, b.profitWinRatePct])
+  );
+  const preliminaryBottom = panelB.y + panelB.h - bAxisLabelH;
+  const preliminaryH = Math.max(80, preliminaryBottom - bPlotTop);
+  const prelimYTop100 = bPlotTop + 14;
+  const prelimSpanH = Math.max(50, preliminaryBottom - prelimYTop100);
+  const rightBarsHighestLabelY =
+    preliminaryBottom - (Math.min(100, rightBucketsMaxPct) / 100) * prelimSpanH - 16;
+
+  const floatBoxH = 34;
+  const floatBoxY = bPlotTop + 2;
+  const maxDeepChars = Math.max(deepLine1.length, deepLine2.length);
+  const floatBoxW = Math.min(
+    bPlotW * 0.74,
+    Math.max(180, Math.round(maxDeepChars * 5.2 + 20))
+  );
+  const canFloatDeepCallout =
+    showDeepCallout &&
+    depthBuckets.length >= 3 &&
+    floatBoxY + floatBoxH + 10 <= rightBarsHighestLabelY &&
+    floatBoxW <= bPlotW * 0.76 &&
+    panelB.w >= 340;
+
+  const bUseBottomBanner = showDeepCallout && !canFloatDeepCallout;
+  const deepCombined = `${deepLine1} ${deepLine2}`;
+  const bBannerTwoLines =
+    bUseBottomBanner && deepCombined.length * 5.2 + 24 > panelB.w;
+  const bBottomBannerH = bUseBottomBanner ? (bBannerTwoLines ? 34 : 24) : 0;
+  const bPlotBottom =
+    panelB.y + panelB.h - bAxisLabelH - (bUseBottomBanner ? bBottomBannerH + 8 : 0);
+  const bY100 = bPlotTop + 14;
+  const bSpanH = Math.max(50, bPlotBottom - bY100);
+  const bYAtPct = (pct: number) =>
+    bPlotBottom - (Math.max(0, Math.min(100, pct)) / 100) * bSpanH;
+
+  const bGroupW = bPlotW / Math.max(1, depthBuckets.length);
+  const bBarGap = bGroupW > 95 ? 8 : 5;
+  const bBarW = Math.max(16, Math.min(34, (bGroupW * 0.62 - bBarGap) / 2));
+  const bPairSpanW = bBarW * 2 + bBarGap;
+
+  const bGroupCenterX = (idx: number) => bPlotLeft + (idx + 0.5) * bGroupW;
+  const bBarLeftX = (bIdx: number, barIdx: 0 | 1) =>
+    bGroupCenterX(bIdx) - bPairSpanW / 2 + barIdx * (bBarW + bBarGap);
+
+  // Floating callout box coordinates (anchored above right buckets 1 & 2, pointing directly to deepest profit bar)
+  const floatBoxX = bPlotRight - floatBoxW - 2;
+  const targetBucketIdx = Math.max(0, depthBuckets.length - 1);
+  const floatTargetX = bBarLeftX(targetBucketIdx, 1) + bBarW / 2;
+  const targetProfitPct = depthBuckets[targetBucketIdx]?.profitWinRatePct ?? 0;
+  const floatTargetY = Math.max(
+    floatBoxY + floatBoxH + 8,
+    Math.min(bPlotBottom - 20, bYAtPct(targetProfitPct) - 20)
+  );
+
+  // Check if any profit bar in Panel B reached >= 50% so legend accurately reflects colors
+  const anyProfitHigh = depthBuckets.some(
+    (b) => b.count > 0 && b.profitWinRatePct >= 50
+  );
+
+  const hoveredProduct = hoverProdIdx !== null ? productRows[hoverProdIdx] : null;
+  const hoveredBucketObj =
+    hoverBucket !== null ? depthBuckets[hoverBucket.bucketIdx] : null;
+
+  return (
+    <div ref={ref} className="w-full h-full flex flex-col select-none">
+      <div ref={plotRef} className="relative flex-1 min-h-0">
+        <svg
+          data-chart-svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          className="block w-full"
+        >
+          {/* Panel Divider */}
+          {isStacked ? (
+            <line
+              x1={padOuter}
+              x2={W - padOuter}
+              y1={Math.floor(H * 0.5)}
+              y2={Math.floor(H * 0.5)}
+              stroke="#e3e7ee"
+              strokeWidth={1}
+            />
+          ) : (
+            <line
+              x1={midX}
+              x2={midX}
+              y1={8}
+              y2={H - 8}
+              stroke="#e3e7ee"
+              strokeWidth={1}
+            />
+          )}
+
+          {/* ===================== PANEL A ===================== */}
+          <text
+            x={panelA.x}
+            y={panelA.y + 15}
+            fontSize={12}
+            fontWeight={600}
+            fill="#14213d"
+          >
+            {panelA.w < 410
+              ? 'A. Do Price Cuts Pay Back? — Sales vs. Profit'
+              : 'A. Do Price Cuts Pay Back by Product? — Sales vs. Profit'}
+          </text>
+
+          {/* Panel A Legend */}
+          {(() => {
+            const items = [
+              { label: 'Net Sales Δ (+)', color: '#1b64be' },
+              { label: 'Net Profit Δ (+)', color: '#0f766e' },
+              { label: 'Net Profit Δ (-)', color: '#be123c' },
+            ];
+            let lx = panelA.x;
+            return (
+              <g>
+                {items.map((it) => {
+                  const cx = lx;
+                  lx += it.label.length * 5.7 + 20;
+                  if (cx + 60 > panelA.x + panelA.w + 4) return null;
+                  return (
+                    <g key={it.label}>
+                      <rect
+                        x={cx}
+                        y={panelA.y + 25}
+                        width={9}
+                        height={9}
+                        rx={2}
+                        fill={it.color}
+                      />
+                      <text
+                        x={cx + 13}
+                        y={panelA.y + 33}
+                        fontSize={10}
+                        fontWeight={500}
+                        fill="#526075"
+                      >
+                        {it.label}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })()}
+
+          {/* Panel A Subtle Vertical Grid & Crisp €0 Axis */}
+          {aAxisTicks.map((tk) => (
+            <line
+              key={`ag-${tk.label}`}
+              x1={tk.x}
+              x2={tk.x}
+              y1={aPlotTop - 2}
+              y2={aPlotBottom + 2}
+              stroke={tk.isZero ? '#14213d' : '#edf1f7'}
+              strokeWidth={tk.isZero ? 1.3 : 1}
+              strokeOpacity={tk.isZero ? 0.55 : 1}
+            />
+          ))}
+
+          {/* Panel A Product Diverging Paired Bars */}
+          {productRows.map((row, idx) => {
+            const rowTop = aPlotTop + idx * aRowPitch;
+            const rowMid = rowTop + aRowPitch / 2;
+            const salesBarY = rowMid - aBarPairGap / 2 - aBarH;
+            const profitBarY = rowMid + aBarPairGap / 2;
+            const isHov = hoverProdIdx === idx;
+
+            const salesEndX = xAtA(row.netRevenueDelta);
+            const salesX = Math.min(zeroX, salesEndX);
+            const salesW = Math.max(
+              row.promoWeeks > 0 ? 2 : 0,
+              Math.abs(salesEndX - zeroX)
+            );
+            const salesColor = row.netRevenueDelta >= 0 ? '#1b64be' : '#64748b';
+            const salesLblX =
+              row.netRevenueDelta >= 0
+                ? Math.max(zeroX, salesX + salesW) + 5
+                : Math.min(zeroX, salesX) - 5;
+            const salesAnchor = row.netRevenueDelta >= 0 ? 'start' : 'end';
+
+            const profitEndX = xAtA(row.netMarginDelta);
+            const profitX = Math.min(zeroX, profitEndX);
+            const profitW = Math.max(
+              row.promoWeeks > 0 ? 2 : 0,
+              Math.abs(profitEndX - zeroX)
+            );
+            const profitColor = row.netMarginDelta >= 0 ? '#0f766e' : '#be123c';
+            const profitLblX =
+              row.netMarginDelta >= 0
+                ? Math.max(zeroX, profitX + profitW) + 5
+                : Math.min(zeroX, profitX) - 5;
+            const profitAnchor = row.netMarginDelta >= 0 ? 'start' : 'end';
+
+            const wkWord = row.promoWeeks === 1 ? 'promo wk' : 'promo wks';
+
+            return (
+              <g
+                key={row.product}
+                className="cursor-pointer"
+                onMouseEnter={() => {
+                  setHoverProdIdx(idx);
+                  setHoverBucket(null);
+                }}
+                onMouseLeave={() => setHoverProdIdx(null)}
+              >
+                {/* Row hover highlight */}
+                <rect
+                  x={panelA.x}
+                  y={rowTop + 1}
+                  width={panelA.w}
+                  height={Math.max(12, aRowPitch - 2)}
+                  rx={6}
+                  fill={isHov ? '#f4f6f9' : 'transparent'}
+                />
+
+                {/* Subtle hairline separator between products */}
+                {idx > 0 && (
+                  <line
+                    x1={panelA.x}
+                    x2={panelA.x + panelA.w}
+                    y1={rowTop}
+                    y2={rowTop}
+                    stroke="#f1f5f9"
+                    strokeWidth={1}
+                  />
+                )}
+
+                {/* Product Y-axis Label + Promo Week Count */}
+                {aTwoLineLabel ? (
+                  <>
+                    <text
+                      x={panelA.x + aLabelW - 8}
+                      y={rowMid - 2}
+                      textAnchor="end"
+                      fontSize={10.5}
+                      fontWeight={isHov ? 700 : 600}
+                      fill="#14213d"
+                    >
+                      {truncateText(row.product, aMaxLabelChars)}
+                    </text>
+                    <text
+                      x={panelA.x + aLabelW - 8}
+                      y={rowMid + 10.5}
+                      textAnchor="end"
+                      fontSize={9}
+                      fontWeight={500}
+                      fill="#64748b"
+                    >
+                      ({row.promoWeeks} {wkWord})
+                    </text>
+                  </>
+                ) : (
+                  <text
+                    x={panelA.x + aLabelW - 8}
+                    y={rowMid + 3.5}
+                    textAnchor="end"
+                    fontSize={9.5}
+                    fontWeight={isHov ? 700 : 600}
+                    fill="#14213d"
+                  >
+                    {truncateText(`${row.product} (${row.promoWeeks}w)`, aMaxLabelChars + 4)}
+                  </text>
+                )}
+
+                {/* Top bar: Net Sales Revenue Delta */}
+                <rect
+                  x={salesX}
+                  y={salesBarY}
+                  width={salesW}
+                  height={aBarH}
+                  rx={2}
+                  fill={salesColor}
+                  fillOpacity={isHov ? 1 : 0.9}
+                />
+                {row.promoWeeks > 0 && (
+                  <text
+                    x={salesLblX}
+                    y={salesBarY + aBarH / 2 + 3.2}
+                    textAnchor={salesAnchor}
+                    fontSize={9.2}
+                    fontWeight={600}
+                    fill={salesColor}
+                  >
+                    {fmtSignedEur(row.netRevenueDelta)}
+                  </text>
+                )}
+
+                {/* Bottom bar: Net Gross Profit Delta */}
+                <rect
+                  x={profitX}
+                  y={profitBarY}
+                  width={profitW}
+                  height={aBarH}
+                  rx={2}
+                  fill={profitColor}
+                  fillOpacity={isHov ? 1 : 0.9}
+                />
+                {row.promoWeeks > 0 && (
+                  <text
+                    x={profitLblX}
+                    y={profitBarY + aBarH / 2 + 3.5}
+                    textAnchor={profitAnchor}
+                    fontSize={9.2}
+                    fontWeight={600}
+                    fill={profitColor}
+                  >
+                    {fmtSignedEur(row.netMarginDelta)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Panel A Bottom Scale Line & Labels */}
+          <line
+            x1={aBarLeftBound}
+            x2={aBarRightBound}
+            y1={aPlotBottom + 2}
+            y2={aPlotBottom + 2}
+            stroke="#cbd5e1"
+          />
+          {aAxisTicks.map((tk) => (
+            <text
+              key={`al-${tk.label}`}
+              x={tk.x}
+              y={aPlotBottom + 14}
+              textAnchor={tk.anchor}
+              fontSize={9.5}
+              fontWeight={tk.isZero ? 600 : 400}
+              fill={tk.isZero ? '#14213d' : '#64748b'}
+            >
+              {tk.label}
+            </text>
+          ))}
+
+          {/* Panel A Dynamic Callout Box (Dedicated Non-Overlapping Strip) */}
+          {showTrapCallout && (() => {
+            const boxY = panelA.y + panelA.h - trapBoxH - 2;
+            const maxCharsLine = Math.max(24, Math.floor((panelA.w - 22) / 5.2));
+            const line1Text =
+              trapRows.length === 1
+                ? `Sales vs. Profit Trap: ${truncateText(trapRows[0].product, 16)} boosted sales (${fmtSignedEur(trapSalesGain)})`
+                : `Sales vs. Profit Trap: ${trapRows.length} products boosted sales (${fmtSignedEur(trapSalesGain)})`;
+            const line2Text = `while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in gross profit`;
+            return (
+              <g className="pointer-events-none">
+                <rect
+                  x={panelA.x}
+                  y={boxY}
+                  width={panelA.w}
+                  height={trapBoxH}
+                  rx={6}
+                  fill="#fff1f2"
+                  stroke="#fecdd3"
+                  strokeWidth={1}
+                />
+                {trapTwoLines ? (
+                  <>
+                    <text
+                      x={panelA.x + 10}
+                      y={boxY + 13}
+                      fontSize={9.5}
+                      fontWeight={600}
+                      fill="#be123c"
+                    >
+                      {truncateText(line1Text, maxCharsLine)}
+                    </text>
+                    <text
+                      x={panelA.x + 10}
+                      y={boxY + 26}
+                      fontSize={9.5}
+                      fontWeight={500}
+                      fill="#14213d"
+                    >
+                      {truncateText(line2Text, maxCharsLine)}
+                    </text>
+                  </>
+                ) : (
+                  <text
+                    x={panelA.x + 10}
+                    y={boxY + 15.5}
+                    fontSize={9.8}
+                    fill="#14213d"
+                  >
+                    <tspan fontWeight={700} fill="#be123c">
+                      Sales vs. Profit Trap:{' '}
+                    </tspan>
+                    <tspan fontWeight={500}>
+                      {trapRows.length === 1
+                        ? `${truncateText(trapRows[0].product, 16)} boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`
+                        : `${trapRows.length} products boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`}
+                    </tspan>
+                  </text>
+                )}
+              </g>
+            );
+          })()}
+
+          {/* ===================== PANEL B ===================== */}
+          <text
+            x={panelB.x}
+            y={panelB.y + 15}
+            fontSize={12}
+            fontWeight={600}
+            fill="#14213d"
+          >
+            {panelB.w < 390
+              ? 'B. Why Deep Cuts Fail — Payback by Depth'
+              : 'B. Why Deep Cuts Fail — Payback Rate by Discount Size'}
+          </text>
+
+          {/* Panel B Legend */}
+          {(() => {
+            const bLegend = [
+              { label: 'Protected Sales (Rev ≥ 0)', color: '#1b64be' },
+              {
+                label: anyProfitHigh
+                  ? 'Protected Profit (<50% / ≥50%)'
+                  : 'Protected Profit (Margin ≥ 0)',
+                color: '#be123c',
+                secondColor: anyProfitHigh ? '#0f766e' : undefined,
+              },
+            ];
+            let lx = panelB.x;
+            return (
+              <g>
+                {bLegend.map((it) => {
+                  const cx = lx;
+                  const shortText =
+                    panelB.w < 410
+                      ? it.color === '#1b64be'
+                        ? 'Protected Sales'
+                        : 'Protected Profit'
+                      : it.label;
+                  const extraSw = it.secondColor ? 11 : 0;
+                  lx += shortText.length * 5.6 + 22 + extraSw;
+                  return (
+                    <g key={it.label}>
+                      <rect
+                        x={cx}
+                        y={panelB.y + 25}
+                        width={9}
+                        height={9}
+                        rx={2}
+                        fill={it.color}
+                      />
+                      {it.secondColor && (
+                        <rect
+                          x={cx + 11}
+                          y={panelB.y + 25}
+                          width={9}
+                          height={9}
+                          rx={2}
+                          fill={it.secondColor}
+                        />
+                      )}
+                      <text
+                        x={cx + 13 + extraSw}
+                        y={panelB.y + 33}
+                        fontSize={10}
+                        fontWeight={500}
+                        fill="#526075"
+                      >
+                        {shortText}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })()}
+
+          {/* Panel B Y-Axis Gridlines (0% - 100%) */}
+          {[0, 25, 50, 75, 100].map((pct) => {
+            const y = bYAtPct(pct);
+            return (
+              <g key={`bp-${pct}`}>
+                <line
+                  x1={bPlotLeft}
+                  x2={bPlotRight}
+                  y1={y}
+                  y2={y}
+                  stroke={pct === 50 ? '#cbd5e1' : '#edf1f7'}
+                  strokeDasharray={pct === 50 ? '3 3' : undefined}
+                />
+                <text
+                  x={bPlotLeft - 6}
+                  y={y + 3.5}
+                  textAnchor="end"
+                  fontSize={10}
+                  fill="#64748b"
+                >
+                  {pct}%
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Panel B Grouped Vertical Win-Rate Bars */}
+          {depthBuckets.map((bkt, bIdx) => {
+            const gc = bGroupCenterX(bIdx);
+            const salesX = bBarLeftX(bIdx, 0);
+            const profitX = bBarLeftX(bIdx, 1);
+
+            const salesTopY = bYAtPct(bkt.salesWinRatePct);
+            const salesH =
+              bkt.salesWinRatePct > 0
+                ? Math.max(3, bPlotBottom - salesTopY)
+                : bkt.count > 0
+                ? 2.5
+                : 0;
+            const salesDrawY =
+              bkt.salesWinRatePct > 0 ? salesTopY : bPlotBottom - salesH;
+
+            const profitTopY = bYAtPct(bkt.profitWinRatePct);
+            const profitH =
+              bkt.profitWinRatePct > 0
+                ? Math.max(3, bPlotBottom - profitTopY)
+                : bkt.count > 0
+                ? 2.5
+                : 0;
+            const profitDrawY =
+              bkt.profitWinRatePct > 0 ? profitTopY : bPlotBottom - profitH;
+            const profitColor =
+              bkt.profitWinRatePct >= 50 ? '#0f766e' : '#be123c';
+
+            const isHovSales =
+              hoverBucket?.bucketIdx === bIdx && hoverBucket.metric === 'sales';
+            const isHovProfit =
+              hoverBucket?.bucketIdx === bIdx && hoverBucket.metric === 'profit';
+
+            const salesPctText = `${Math.round(bkt.salesWinRatePct)}%`;
+            const profitPctText = `${Math.round(bkt.profitWinRatePct)}%`;
+            const wkLabel = `(${bkt.count} ${bkt.count === 1 ? 'wk' : 'wks'})`;
+
+            return (
+              <g key={bkt.key}>
+                {/* Sales Bar */}
+                <g
+                  className="cursor-pointer"
+                  onMouseEnter={() => {
+                    setHoverBucket({ bucketIdx: bIdx, metric: 'sales' });
+                    setHoverProdIdx(null);
+                  }}
+                  onMouseLeave={() => setHoverBucket(null)}
+                >
+                  {/* Full-column easy hover hit target for sales */}
+                  <rect
+                    x={salesX - 2}
+                    y={bY100}
+                    width={bBarW + 4}
+                    height={bPlotBottom - bY100}
+                    fill="transparent"
+                  />
+                  {salesH > 0 && (
+                    <rect
+                      x={salesX}
+                      y={salesDrawY}
+                      width={bBarW}
+                      height={salesH}
+                      rx={2.5}
+                      fill="#1b64be"
+                      fillOpacity={isHovSales ? 1 : 0.88}
+                    />
+                  )}
+                  <text
+                    x={salesX + bBarW / 2}
+                    y={Math.max(bPlotTop + 9, salesDrawY - 5)}
+                    textAnchor="middle"
+                    fontSize={10}
+                    fontWeight={600}
+                    fill={bkt.count > 0 ? '#1b64be' : '#94a3b8'}
+                  >
+                    {salesPctText}
+                  </text>
+                </g>
+
+                {/* Profit Bar */}
+                <g
+                  className="cursor-pointer"
+                  onMouseEnter={() => {
+                    setHoverBucket({ bucketIdx: bIdx, metric: 'profit' });
+                    setHoverProdIdx(null);
+                  }}
+                  onMouseLeave={() => setHoverBucket(null)}
+                >
+                  {/* Full-column easy hover hit target for profit */}
+                  <rect
+                    x={profitX - 2}
+                    y={bY100}
+                    width={bBarW + 4}
+                    height={bPlotBottom - bY100}
+                    fill="transparent"
+                  />
+                  {profitH > 0 && (
+                    <rect
+                      x={profitX}
+                      y={profitDrawY}
+                      width={bBarW}
+                      height={profitH}
+                      rx={2.5}
+                      fill={profitColor}
+                      fillOpacity={isHovProfit ? 1 : 0.88}
+                    />
+                  )}
+                  <text
+                    x={profitX + bBarW / 2}
+                    y={Math.max(bPlotTop + 9, profitDrawY - 5)}
+                    textAnchor="middle"
+                    fontSize={10}
+                    fontWeight={600}
+                    fill={bkt.count > 0 ? profitColor : '#94a3b8'}
+                  >
+                    {profitPctText}
+                  </text>
+                </g>
+
+                {/* Bucket X-Axis Labels (Range + Tier + Week Count) */}
+                <text
+                  x={gc}
+                  y={bPlotBottom + 13}
+                  textAnchor="middle"
+                  fontSize={10}
+                  fontWeight={600}
+                  fill="#14213d"
+                >
+                  {bkt.rangeLabel}
+                </text>
+                <text
+                  x={gc}
+                  y={bPlotBottom + 26}
+                  textAnchor="middle"
+                  fontSize={9}
+                  fontWeight={500}
+                  fill="#64748b"
+                >
+                  {bkt.tierLabel ? `${bkt.tierLabel} · ${wkLabel}` : wkLabel}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Panel B Baseline */}
+          <line
+            x1={bPlotLeft}
+            x2={bPlotRight}
+            y1={bPlotBottom}
+            y2={bPlotBottom}
+            stroke="#cbd5e1"
+          />
+
+          {/* Panel B Dynamic Callout Box (Floating cleanly above bars when clear, else dedicated bottom strip) */}
+          {canFloatDeepCallout && (
+            <g className="pointer-events-none">
+              <line
+                x1={Math.min(floatBoxX + floatBoxW - 14, Math.max(floatBoxX + 14, floatTargetX))}
+                y1={floatBoxY + floatBoxH}
+                x2={floatTargetX}
+                y2={floatTargetY}
+                stroke="#be123c"
+                strokeWidth={1.1}
+                strokeDasharray="3 2"
+              />
+              <circle
+                cx={floatTargetX}
+                cy={floatTargetY}
+                r={2.5}
+                fill="#be123c"
+              />
+              <rect
+                x={floatBoxX}
+                y={floatBoxY}
+                width={floatBoxW}
+                height={floatBoxH}
+                rx={7}
+                fill="#fff1f2"
+                fillOpacity={0.96}
+                stroke="#be123c"
+                strokeWidth={1}
+              />
+              <text
+                x={floatBoxX + 9}
+                y={floatBoxY + 13.5}
+                fontSize={10}
+                fontWeight={600}
+                fill="#be123c"
+              >
+                {truncateText(deepLine1, Math.max(24, Math.floor((floatBoxW - 16) / 5.2)))}
+              </text>
+              <text
+                x={floatBoxX + 9}
+                y={floatBoxY + 26.5}
+                fontSize={9.5}
+                fontWeight={500}
+                fill="#14213d"
+              >
+                {truncateText(deepLine2, Math.max(24, Math.floor((floatBoxW - 16) / 5.2)))}
+              </text>
+            </g>
+          )}
+
+          {bUseBottomBanner && (() => {
+            const boxY = panelB.y + panelB.h - bBottomBannerH - 2;
+            const maxC = Math.max(24, Math.floor((panelB.w - 20) / 5.2));
+            return (
+              <g className="pointer-events-none">
+                <rect
+                  x={panelB.x}
+                  y={boxY}
+                  width={panelB.w}
+                  height={bBottomBannerH}
+                  rx={6}
+                  fill="#fff1f2"
+                  stroke="#fecdd3"
+                  strokeWidth={1}
+                />
+                {bBannerTwoLines ? (
+                  <>
+                    <text
+                      x={panelB.x + 10}
+                      y={boxY + 13}
+                      fontSize={9.5}
+                      fontWeight={600}
+                      fill="#be123c"
+                    >
+                      {truncateText(deepLine1, maxC)}
+                    </text>
+                    <text
+                      x={panelB.x + 10}
+                      y={boxY + 26}
+                      fontSize={9.5}
+                      fontWeight={500}
+                      fill="#14213d"
+                    >
+                      {truncateText(deepLine2, maxC)}
+                    </text>
+                  </>
+                ) : (
+                  <text
+                    x={panelB.x + 10}
+                    y={boxY + 15.5}
+                    fontSize={9.8}
+                    fontWeight={600}
+                    fill="#be123c"
+                  >
+                    {truncateText(deepCombined, maxC)}
+                  </text>
+                )}
+              </g>
+            );
+          })()}
+        </svg>
+
+        {/* Interactive Tooltip for Panel A */}
+        {hoveredProduct && (
+          <div
+            className="pointer-events-none absolute top-2 z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal tabular-nums"
+            style={{
+              left: isStacked ? 12 : midX + 16,
+              maxWidth: 270,
+            }}
+          >
+            <div className="font-semibold text-ink">
+              {hoveredProduct.product} · {hoveredProduct.promoWeeks}{' '}
+              {hoveredProduct.promoWeeks === 1 ? 'promo wk' : 'promo wks'}
+            </div>
+            <div className="mt-1 space-y-0.5 text-muted">
+              <div className="flex items-center justify-between gap-4">
+                <span>Net Sales Revenue Δ:</span>
+                <strong
+                  style={{
+                    color:
+                      hoveredProduct.netRevenueDelta >= 0 ? '#1b64be' : '#64748b',
+                  }}
+                >
+                  {fmtSignedEur(hoveredProduct.netRevenueDelta)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span>Net Gross Profit Δ ({grossMarginPct}%):</span>
+                <strong
+                  style={{
+                    color:
+                      hoveredProduct.netMarginDelta >= 0 ? '#0f766e' : '#be123c',
+                  }}
+                >
+                  {fmtSignedEur(hoveredProduct.netMarginDelta)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span>Avg Discount Depth:</span>
+                <strong className="text-ink">
+                  -{hoveredProduct.avgDiscountPct.toFixed(1)}%
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-4 pt-1 mt-1 border-t border-border/70">
+                <span>Win Rate (Sales / Profit):</span>
+                <strong className="text-ink">
+                  {hoveredProduct.revWinCount}/{hoveredProduct.promoWeeks} ·{' '}
+                  {hoveredProduct.marginWinCount}/{hoveredProduct.promoWeeks}
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Interactive Tooltip for Panel B */}
+        {hoveredBucketObj && (
+          <div
+            className="pointer-events-none absolute top-2 z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal tabular-nums"
+            style={{
+              left: isStacked ? 12 : 14,
+              maxWidth: 275,
+            }}
+          >
+            <div className="font-semibold text-ink">
+              {hoveredBucketObj.rangeLabel}
+              {hoveredBucketObj.tierLabel ? ` (${hoveredBucketObj.tierLabel})` : ''} ·{' '}
+              {hoveredBucketObj.count} {hoveredBucketObj.count === 1 ? 'wk' : 'wks'}
+            </div>
+            <div className="mt-1 space-y-0.5 text-muted">
+              <div className="flex items-center justify-between gap-4">
+                <span>Protected Sales:</span>
+                <strong style={{ color: '#1b64be' }}>
+                  {hoveredBucketObj.salesWinRatePct.toFixed(1)}% ({hoveredBucketObj.revWinCount}/
+                  {hoveredBucketObj.count})
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span>Protected Profit ({grossMarginPct}%):</span>
+                <strong
+                  style={{
+                    color:
+                      hoveredBucketObj.profitWinRatePct >= 50 ? '#0f766e' : '#be123c',
+                  }}
+                >
+                  {hoveredBucketObj.profitWinRatePct.toFixed(1)}% (
+                  {hoveredBucketObj.marginWinCount}/{hoveredBucketObj.count})
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-4 pt-1 mt-1 border-t border-border/70">
+                <span>Bucket Sales / Profit Δ:</span>
+                <strong className="text-ink">
+                  {fmtSignedEur(hoveredBucketObj.netRevenueDelta)} /{' '}
+                  {fmtSignedEur(hoveredBucketObj.netMarginDelta)}
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Exports any card's rendered chart SVG + Title + Subtitle cleanly as a 2x Retina PNG for PowerPoint reports.
  * Picks `[data-chart-svg]` (or the largest `<svg>` inside the card) so it never grabs the header Lucide icon!
