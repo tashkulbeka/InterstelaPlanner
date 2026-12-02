@@ -292,6 +292,7 @@ export interface SavedView {
 export interface PlannerRuntimeSettings {
   holdoutWeeks: 8 | 13 | 20;
   missingDataHandling: MissingDataHandling;
+  missingDataHandlingByColumn?: Record<string, MissingDataHandling>;
   referencePriceRule: ReferencePriceRule;
   promoThresholdPct: number;
   grossMarginPct: number;

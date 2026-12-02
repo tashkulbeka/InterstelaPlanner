@@ -1,13 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, RotateCcw } from 'lucide-react';
 import type { CanonicalDataset, MissingDataHandling } from '@/types/studio';
 
 interface AdminDataQualityPageProps {
   dataset: CanonicalDataset;
   missingDataHandling: MissingDataHandling;
+  missingDataHandlingByColumn: Record<string, MissingDataHandling>;
   onChangeHandling: (method: MissingDataHandling) => void;
+  onChangeColumnHandling: (
+    columnKey: string,
+    method: MissingDataHandling | null
+  ) => void;
+  onResetColumnOverrides: () => void;
 }
 
 const CLEANING_STRATEGIES: {
@@ -50,11 +56,21 @@ const CLEANING_STRATEGIES: {
 export function AdminDataQualityPage({
   dataset,
   missingDataHandling,
+  missingDataHandlingByColumn,
   onChangeHandling,
+  onChangeColumnHandling,
+  onResetColumnOverrides,
 }: AdminDataQualityPageProps) {
   const [hoverInfo, setHoverInfo] = useState<string | null>(null);
 
   const grid = dataset.emptyCellGrid;
+  const columnsWithMissing = grid.filter((r) => r.emptyCount > 0);
+  const customOverrideCount = Object.keys(missingDataHandlingByColumn).filter((k) =>
+    grid.some((r) => r.rowLabel === k)
+  ).length;
+  const defaultStrategyTitle =
+    CLEANING_STRATEGIES.find((s) => s.id === missingDataHandling)?.title ??
+    missingDataHandling;
   const colCount = grid[0]?.cells.length ?? 0;
   const totalCells = grid.length * colCount;
   const emptyTotal = dataset.totalEmptyCells;
@@ -191,14 +207,14 @@ export function AdminDataQualityPage({
         </div>
       </div>
 
-      {/* Action Selector: What to do with missing data? */}
+      {/* Action Selector: Default Global Strategy */}
       <div className="rounded-xl border border-border bg-surface p-6 shadow-panel space-y-4">
         <div>
           <h2 className="text-base font-semibold text-ink">
-            How should missing data be treated?
+            Default Missing-Data Treatment (All Columns)
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Select a cleaning method below. All charts, aggregations, and forecasting models update immediately.
+            Applied to every column unless overridden individually below. All charts, aggregations, and forecasting models update immediately.
           </p>
         </div>
 
@@ -233,6 +249,108 @@ export function AdminDataQualityPage({
             );
           })}
         </div>
+      </div>
+
+      {/* Per-Column Missing Data Rules */}
+      <div className="rounded-xl border border-border bg-surface p-6 shadow-panel space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-ink">
+              Per-Column Missing Data Rules ({columnsWithMissing.length}{' '}
+              {columnsWithMissing.length === 1 ? 'column' : 'columns'} with empty cells)
+            </h2>
+            <p className="text-xs text-muted mt-0.5">
+              Assign a different treatment method to each column with missing data, or leave it on the global default.
+            </p>
+          </div>
+
+          {customOverrideCount > 0 && (
+            <button
+              type="button"
+              onClick={onResetColumnOverrides}
+              className="ui-btn ui-btn-secondary text-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-muted" />
+              Reset {customOverrideCount} custom{' '}
+              {customOverrideCount === 1 ? 'rule' : 'rules'}
+            </button>
+          )}
+        </div>
+
+        {columnsWithMissing.length === 0 ? (
+          <div className="rounded-lg border border-border bg-subtle/50 px-4 py-5 text-xs text-muted">
+            No columns contain missing data in this dataset.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border bg-subtle text-muted">
+                  <th className="py-2.5 px-3 font-semibold">Column / Series</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Empty Cells</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Completeness</th>
+                  <th className="py-2.5 px-3 font-semibold">Assigned Treatment Method</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {columnsWithMissing.map((row) => {
+                  const override = missingDataHandlingByColumn[row.rowLabel];
+                  const rowTotal = Math.max(1, row.cells.length);
+                  const rowPct = (((rowTotal - row.emptyCount) / rowTotal) * 100).toFixed(1);
+                  return (
+                    <tr key={row.rowLabel} className="hover:bg-subtle/50">
+                      <td className="py-2.5 px-3 font-semibold text-ink">
+                        {row.rowLabel}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-semantic-warn tabular-nums">
+                        {row.emptyCount} / {row.cells.length}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-muted tabular-nums">
+                        {rowPct}%
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={override ?? '__DEFAULT__'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            onChangeColumnHandling(
+                              row.rowLabel,
+                              val === '__DEFAULT__'
+                                ? null
+                                : (val as MissingDataHandling)
+                            );
+                          }}
+                          className="ui-input w-full max-w-xs"
+                        >
+                          <option value="__DEFAULT__">
+                            Use Default ({defaultStrategyTitle})
+                          </option>
+                          {CLEANING_STRATEGIES.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.title}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {override ? (
+                          <span className="inline-flex items-center rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                            Custom Rule
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-subtle px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                            Default
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -220,7 +220,8 @@ export function buildDualMatrixDataset(
   missingDataHandling: MissingDataHandling = 'interpolate',
   refRule: ReferencePriceRule = 'rolling_75th_13w',
   promoThresholdPct = 15,
-  existingFilters?: FilterDefinition[]
+  existingFilters?: FilterDefinition[],
+  missingDataHandlingByColumn?: Record<string, MissingDataHandling>
 ): CanonicalDataset {
   const salesHeaders = Object.keys(salesRows[0] ?? {});
   const weekCol =
@@ -291,11 +292,15 @@ export function buildDualMatrixDataset(
     };
   });
 
-  // Apply Drop Rows if selected, otherwise clean in place
+  // Apply Drop Rows for columns configured with 'drop_rows' (or global 'drop_rows')
+  const getColMethod = (col: string): MissingDataHandling =>
+    missingDataHandlingByColumn?.[col] ?? missingDataHandling;
+
   let keptWeekIndices = rawHistWeeks.map((_, i) => i);
-  if (missingDataHandling === 'drop_rows') {
+  const dropCols = entityCols.filter((col) => getColMethod(col) === 'drop_rows');
+  if (dropCols.length > 0) {
     const completeIndices = keptWeekIndices.filter((wIdx) =>
-      entityCols.every(
+      dropCols.every(
         (col) =>
           rawSalesByEntity[col][wIdx] !== null &&
           rawPricesByEntity[col][wIdx] !== null
@@ -319,11 +324,12 @@ export function buildDualMatrixDataset(
 
   for (const col of entityCols) {
     const { region, product } = splitEntityName(col);
+    const colMethod = getColMethod(col);
     const sRawSlice = keptWeekIndices.map((i) => rawSalesByEntity[col][i]);
     const pRawSlice = keptWeekIndices.map((i) => rawPricesByEntity[col][i]);
 
-    const sClean = cleanNumericSeries(sRawSlice, missingDataHandling, 0);
-    const pClean = cleanNumericSeries(pRawSlice, missingDataHandling, 25);
+    const sClean = cleanNumericSeries(sRawSlice, colMethod, 0);
+    const pClean = cleanNumericSeries(pRawSlice, colMethod, 25);
     const refPrices = computeReferencePrices(pClean, refRule);
 
     let firstActive = sClean.findIndex((v) => v > 0);
@@ -469,7 +475,8 @@ export function buildDefaultDataset(
   missingDataHandling: MissingDataHandling = 'interpolate',
   refRule: ReferencePriceRule = 'rolling_75th_13w',
   promoThresholdPct = 15,
-  existingFilters?: FilterDefinition[]
+  existingFilters?: FilterDefinition[],
+  missingDataHandlingByColumn?: Record<string, MissingDataHandling>
 ): CanonicalDataset {
   const salesRows = parseCsvText(DEFAULT_SALES_CSV);
   const pricesRows = parseCsvText(DEFAULT_PRICES_CSV);
@@ -481,7 +488,8 @@ export function buildDefaultDataset(
     missingDataHandling,
     refRule,
     promoThresholdPct,
-    existingFilters
+    existingFilters,
+    missingDataHandlingByColumn
   );
 }
 
@@ -492,7 +500,8 @@ export function parseUploadedDatasetBuffer(
   refRule: ReferencePriceRule = 'rolling_75th_13w',
   promoThresholdPct = 15,
   forcedDatasetId?: string,
-  existingFilters?: FilterDefinition[]
+  existingFilters?: FilterDefinition[],
+  missingDataHandlingByColumn?: Record<string, MissingDataHandling>
 ): CanonicalDataset {
   const wb = XLSX.read(buffer, { type: 'array', cellDates: false });
   const datasetId = forcedDatasetId ?? `ds-${Date.now().toString(36)}`;
@@ -520,7 +529,9 @@ export function parseUploadedDatasetBuffer(
       cleanTitle,
       missingDataHandling,
       refRule,
-      promoThresholdPct
+      promoThresholdPct,
+      existingFilters,
+      missingDataHandlingByColumn
     );
   }
 
@@ -704,10 +715,16 @@ export function parseUploadedDatasetBuffer(
     return { rowLabel: entId, cells, emptyCount: ec };
   });
 
+  const getRelColMethod = (entId: string): MissingDataHandling =>
+    missingDataHandlingByColumn?.[entId] ?? missingDataHandling;
+
   let keptWeekIndices = allSortedWeeks.map((_, i) => i);
-  if (missingDataHandling === 'drop_rows') {
+  const dropEntries = groupEntries.filter(
+    ([entId]) => getRelColMethod(entId) === 'drop_rows'
+  );
+  if (dropEntries.length > 0) {
     const complete = keptWeekIndices.filter((wIdx) =>
-      groupEntries.every(
+      dropEntries.every(
         ([, g]) =>
           g.sales[wIdx] !== null && (!priceCol || g.prices[wIdx] !== null)
       )
@@ -720,10 +737,11 @@ export function parseUploadedDatasetBuffer(
   const observationsByEntity: Record<string, WeeklyObservation[]> = {};
 
   groupEntries.forEach(([entId, g]) => {
+    const colMethod = getRelColMethod(entId);
     const sRaw = keptWeekIndices.map((i) => g.sales[i]);
     const pRaw = keptWeekIndices.map((i) => (priceCol ? g.prices[i] : 35));
-    const sClean = cleanNumericSeries(sRaw, missingDataHandling, 0);
-    const pClean = cleanNumericSeries(pRaw, missingDataHandling, 35);
+    const sClean = cleanNumericSeries(sRaw, colMethod, 0);
+    const pClean = cleanNumericSeries(pRaw, colMethod, 35);
     const refP = computeReferencePrices(pClean, refRule);
 
     const mean = sClean.reduce((a, b) => a + b, 0) / Math.max(1, sClean.length);

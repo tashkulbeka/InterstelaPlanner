@@ -136,6 +136,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
     [
       'holdout_weeks',
       'missing_data_handling',
+      'missing_data_by_column_json',
       'reference_price_rule',
       'promo_threshold_pct',
       'gross_margin_pct',
@@ -149,6 +150,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
     [
       cfg.holdoutWeeks,
       cfg.missingDataHandling,
+      JSON.stringify(cfg.missingDataHandlingByColumn ?? {}),
       cfg.referencePriceRule,
       cfg.promoThresholdPct,
       cfg.grossMarginPct,
@@ -320,6 +322,18 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
       let selectedModelByEntity = DEFAULT_PLANNER_SETTINGS.selectedModelByEntity;
       let weeklyPriceOverridesByEntity =
         DEFAULT_PLANNER_SETTINGS.weeklyPriceOverridesByEntity;
+      let missingDataHandlingByColumn =
+        DEFAULT_PLANNER_SETTINGS.missingDataHandlingByColumn ?? {};
+      try {
+        if (r['missing_data_by_column_json']) {
+          const parsed = JSON.parse(String(r['missing_data_by_column_json']));
+          if (parsed && typeof parsed === 'object') {
+            missingDataHandlingByColumn = parsed;
+          }
+        }
+      } catch {
+        // ignore
+      }
       try {
         if (r['custom_models_json']) {
           const parsed = JSON.parse(String(r['custom_models_json']));
@@ -357,6 +371,7 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
         missingDataHandling:
           (String(r['missing_data_handling'] || '') as PlannerRuntimeSettings['missingDataHandling']) ||
           DEFAULT_PLANNER_SETTINGS.missingDataHandling,
+        missingDataHandlingByColumn,
         referencePriceRule:
           (String(r['reference_price_rule'] || '') as PlannerRuntimeSettings['referencePriceRule']) ||
           DEFAULT_PLANNER_SETTINGS.referencePriceRule,

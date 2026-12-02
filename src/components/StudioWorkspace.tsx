@@ -107,10 +107,12 @@ export function StudioWorkspace() {
         settings.missingDataHandling,
         settings.referencePriceRule,
         settings.promoThresholdPct,
-        filterDefinitions.filter((f) => f.datasetId === 'hafen-home-default')
+        filterDefinitions.filter((f) => f.datasetId === 'hafen-home-default'),
+        settings.missingDataHandlingByColumn
       ),
     [
       settings.missingDataHandling,
+      settings.missingDataHandlingByColumn,
       settings.referencePriceRule,
       settings.promoThresholdPct,
       filterDefinitions,
@@ -126,7 +128,8 @@ export function StudioWorkspace() {
         settings.referencePriceRule,
         settings.promoThresholdPct,
         item.id,
-        filterDefinitions.filter((f) => f.datasetId === item.id)
+        filterDefinitions.filter((f) => f.datasetId === item.id),
+        settings.missingDataHandlingByColumn
       )
     );
     return [...fromBuffers, ...fallbackCustomDatasets];
@@ -134,6 +137,7 @@ export function StudioWorkspace() {
     customRawFiles,
     fallbackCustomDatasets,
     settings.missingDataHandling,
+    settings.missingDataHandlingByColumn,
     settings.referencePriceRule,
     settings.promoThresholdPct,
     filterDefinitions,
@@ -760,6 +764,9 @@ export function StudioWorkspace() {
             <AdminDataQualityPage
               dataset={activeDataset}
               missingDataHandling={settings.missingDataHandling}
+              missingDataHandlingByColumn={
+                settings.missingDataHandlingByColumn ?? {}
+              }
               onChangeHandling={(method) => {
                 const nextS = { ...settings, missingDataHandling: method };
                 setSettings(nextS);
@@ -768,6 +775,40 @@ export function StudioWorkspace() {
                   filterDefinitions,
                   nextS,
                   `Applied ${method.replace(/_/g, ' ')}`
+                );
+              }}
+              onChangeColumnHandling={(colKey, method) => {
+                const nextMap = { ...(settings.missingDataHandlingByColumn ?? {}) };
+                if (method === null) {
+                  delete nextMap[colKey];
+                } else {
+                  nextMap[colKey] = method;
+                }
+                const nextS = {
+                  ...settings,
+                  missingDataHandlingByColumn: nextMap,
+                };
+                setSettings(nextS);
+                persistBackend(
+                  views,
+                  filterDefinitions,
+                  nextS,
+                  method
+                    ? `${colKey}: ${method.replace(/_/g, ' ')}`
+                    : `${colKey}: reset to default`
+                );
+              }}
+              onResetColumnOverrides={() => {
+                const nextS = {
+                  ...settings,
+                  missingDataHandlingByColumn: {},
+                };
+                setSettings(nextS);
+                persistBackend(
+                  views,
+                  filterDefinitions,
+                  nextS,
+                  'Reset per-column missing-data rules'
                 );
               }}
             />
