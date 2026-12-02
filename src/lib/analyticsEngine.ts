@@ -120,9 +120,15 @@ export const MODEL_CATALOG: CatalogModelItem[] = [
 ];
 
 export function getFullModelCatalog(
-  customModels?: CustomForecastModelDef[]
+  customModels?: CustomForecastModelDef[],
+  hiddenBuiltInModels?: BuiltInForecastMethodId[]
 ): CatalogModelItem[] {
-  if (!customModels || customModels.length === 0) return MODEL_CATALOG;
+  const hiddenSet = new Set(hiddenBuiltInModels ?? []);
+  const visibleBuiltIns =
+    hiddenSet.size > 0
+      ? MODEL_CATALOG.filter((m) => !hiddenSet.has(m.id as BuiltInForecastMethodId))
+      : MODEL_CATALOG;
+  if (!customModels || customModels.length === 0) return visibleBuiltIns;
   const extras: CatalogModelItem[] = customModels.map((cm) => ({
     id: cm.id,
     name: cm.name,
@@ -132,7 +138,7 @@ export function getFullModelCatalog(
     description: cm.description || 'User-defined custom formula model',
     isCustom: true,
   }));
-  return [...MODEL_CATALOG, ...extras];
+  return [...visibleBuiltIns, ...extras];
 }
 
 type FormulaToken =

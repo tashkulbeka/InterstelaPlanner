@@ -315,8 +315,9 @@ export function ViewBuilderPage({
   const normalizedWidgets = livePack.packedWidgets;
 
   const fullCatalog = useMemo(
-    () => getFullModelCatalog(settings.customModels),
-    [settings.customModels]
+    () =>
+      getFullModelCatalog(settings.customModels, settings.hiddenBuiltInModels),
+    [settings.customModels, settings.hiddenBuiltInModels]
   );
 
   const canvasInnerRef = useRef<HTMLDivElement>(null);

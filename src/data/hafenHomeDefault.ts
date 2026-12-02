@@ -811,4 +811,5 @@ export const DEFAULT_PLANNER_SETTINGS: PlannerRuntimeSettings = {
   selectedModelByEntity: {},
   weeklyPriceOverridesByEntity: {},
   customModels: [],
+  hiddenBuiltInModels: [],
 };

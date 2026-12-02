@@ -147,6 +147,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       'selected_models_json',
       'weekly_overrides_json',
       'custom_models_json',
+      'hidden_builtin_models_json',
       'updated_at',
     ],
     [
@@ -163,6 +164,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       JSON.stringify(cfg.selectedModelByEntity ?? {}),
       JSON.stringify(cfg.weeklyPriceOverridesByEntity ?? {}),
       JSON.stringify(cfg.customModels ?? []),
+      JSON.stringify(cfg.hiddenBuiltInModels ?? []),
       state.lastSyncedAt,
     ],
   ];
@@ -323,6 +325,16 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
     const r = rows[0];
     if (r) {
       let customModels = DEFAULT_PLANNER_SETTINGS.customModels ?? [];
+      let hiddenBuiltInModels =
+        DEFAULT_PLANNER_SETTINGS.hiddenBuiltInModels ?? [];
+      try {
+        if (r['hidden_builtin_models_json']) {
+          const parsed = JSON.parse(String(r['hidden_builtin_models_json']));
+          if (Array.isArray(parsed)) hiddenBuiltInModels = parsed;
+        }
+      } catch {
+        // ignore
+      }
       let selectedModelByEntity = DEFAULT_PLANNER_SETTINGS.selectedModelByEntity;
       let weeklyPriceOverridesByEntity =
         DEFAULT_PLANNER_SETTINGS.weeklyPriceOverridesByEntity;
@@ -420,6 +432,7 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
         selectedModelByEntity,
         weeklyPriceOverridesByEntity,
         customModels,
+        hiddenBuiltInModels,
       };
     }
   }

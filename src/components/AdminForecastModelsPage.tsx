@@ -5,6 +5,7 @@ import {
   Check,
   PenSquare,
   Plus,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import {
@@ -12,6 +13,7 @@ import {
   validateCustomFormula,
 } from '@/lib/analyticsEngine';
 import type {
+  BuiltInForecastMethodId,
   CanonicalDataset,
   CustomForecastModelDef,
   EntityForecastBundle,
@@ -67,21 +69,37 @@ const PRESET_FORMULAS: { name: string; formula: string; desc: string }[] = [
 interface AdminForecastModelsPageProps {
   dataset: CanonicalDataset;
   customModels: CustomForecastModelDef[];
+  hiddenBuiltInModels: BuiltInForecastMethodId[];
   forecastBundles: Record<string, EntityForecastBundle>;
   holdoutWeeks: number;
   onSaveCustomModels: (
     next: CustomForecastModelDef[],
     newlyCreatedId?: string
   ) => void;
+  onUpdateHiddenBuiltIns: (nextHidden: BuiltInForecastMethodId[]) => void;
 }
 
 export function AdminForecastModelsPage({
   dataset,
   customModels,
+  hiddenBuiltInModels,
   forecastBundles,
   holdoutWeeks,
   onSaveCustomModels,
+  onUpdateHiddenBuiltIns,
 }: AdminForecastModelsPageProps) {
+  const hiddenSet = useMemo(
+    () => new Set(hiddenBuiltInModels),
+    [hiddenBuiltInModels]
+  );
+  const visibleBuiltIns = useMemo(
+    () =>
+      MODEL_CATALOG.filter(
+        (m) => !hiddenSet.has(m.id as BuiltInForecastMethodId)
+      ),
+    [hiddenSet]
+  );
+  const totalActiveCount = visibleBuiltIns.length + customModels.length;
   const [name, setName] = useState('');
   const [shortLabel, setShortLabel] = useState('');
   const [formula, setFormula] = useState('0.6 * arimax + 0.4 * ma_4');
@@ -483,17 +501,28 @@ export function AdminForecastModelsPage({
         </section>
       )}
 
-      {/* Already Included Forecasting Models (10 Built-In Models) */}
+      {/* Already Included Forecasting Models (Deletable Built-In Models) */}
       <section className="rounded-2xl border border-border bg-surface p-6 shadow-panel space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-ink">
-              Included Forecasting Models ({MODEL_CATALOG.length})
+              Included Forecasting Models ({visibleBuiltIns.length})
             </h2>
             <p className="text-xs text-muted mt-0.5">
-              Pre-built statistical and econometric models included in the studio.
+              Pre-built statistical and econometric models. You can delete any model to remove it from charts, filters, and benchmarks.
             </p>
           </div>
+          {hiddenBuiltInModels.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onUpdateHiddenBuiltIns([])}
+              className="ui-btn ui-btn-secondary text-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-muted" />
+              Restore {hiddenBuiltInModels.length} deleted{' '}
+              {hiddenBuiltInModels.length === 1 ? 'model' : 'models'}
+            </button>
+          )}
         </div>
 
         <div className="overflow-x-auto">
@@ -508,11 +537,13 @@ export function AdminForecastModelsPage({
                   Avg {holdoutWeeks}W MAPE
                 </th>
                 <th className="py-2.5 px-3 font-semibold text-right">Avg Bias</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Delete</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {MODEL_CATALOG.map((m, idx) => {
+              {visibleBuiltIns.map((m, idx) => {
                 const st = portfolioStats[m.id];
+                const canDelete = totalActiveCount > 1;
                 return (
                   <tr key={m.id} className="hover:bg-subtle/50">
                     <td className="py-3 px-3 font-semibold text-muted tabular-nums">
@@ -542,6 +573,26 @@ export function AdminForecastModelsPage({
                       {st
                         ? `${st.bias >= 0 ? '+' : ''}${st.bias.toFixed(1)}%`
                         : '—'}
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <button
+                        type="button"
+                        disabled={!canDelete}
+                        onClick={() =>
+                          onUpdateHiddenBuiltIns([
+                            ...hiddenBuiltInModels,
+                            m.id as BuiltInForecastMethodId,
+                          ])
+                        }
+                        className="rounded-lg p-1.5 text-muted hover:text-semantic-danger hover:bg-semantic-danger-bg/60 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                        title={
+                          canDelete
+                            ? `Delete ${m.shortLabel}`
+                            : 'At least one forecasting model must remain active'
+                        }
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 );

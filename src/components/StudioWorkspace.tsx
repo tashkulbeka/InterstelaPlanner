@@ -50,6 +50,7 @@ import { ViewBuilderPage } from '@/components/ViewBuilderPage';
 import { WidgetRenderer } from '@/components/WidgetRenderer';
 import type {
   BackendStatePayload,
+  BuiltInForecastMethodId,
   CanonicalDataset,
   CustomForecastModelDef,
   EntityForecastBundle,
@@ -246,8 +247,9 @@ export function StudioWorkspace() {
   );
 
   const fullModelCatalog = useMemo(
-    () => getFullModelCatalog(settings.customModels),
-    [settings.customModels]
+    () =>
+      getFullModelCatalog(settings.customModels, settings.hiddenBuiltInModels),
+    [settings.customModels, settings.hiddenBuiltInModels]
   );
 
   // Evaluate all Built-in + Custom Forecasting Models per series
@@ -837,6 +839,7 @@ export function StudioWorkspace() {
             <AdminForecastModelsPage
               dataset={activeDataset}
               customModels={settings.customModels ?? []}
+              hiddenBuiltInModels={settings.hiddenBuiltInModels ?? []}
               forecastBundles={forecastBundles}
               holdoutWeeks={settings.holdoutWeeks}
               onSaveCustomModels={(
@@ -869,6 +872,35 @@ export function StudioWorkspace() {
                   newlyCreatedId
                     ? 'Added custom forecasting model'
                     : 'Updated forecasting models'
+                );
+              }}
+              onUpdateHiddenBuiltIns={(nextHidden: BuiltInForecastMethodId[]) => {
+                const hiddenSet = new Set<string>(nextHidden);
+                const nextCatalog = getFullModelCatalog(
+                  settings.customModels,
+                  nextHidden
+                );
+                const fallbackId = nextCatalog[0]?.id ?? 'arimax';
+                const nextS: PlannerRuntimeSettings = {
+                  ...settings,
+                  hiddenBuiltInModels: nextHidden,
+                };
+                const nextViews = views.map((v) => {
+                  const kept = v.selectedModels.filter((mId) => !hiddenSet.has(mId));
+                  return {
+                    ...v,
+                    selectedModels: kept.length > 0 ? kept : [fallbackId],
+                  };
+                });
+                setSettings(nextS);
+                setViews(nextViews);
+                persistBackend(
+                  nextViews,
+                  filterDefinitions,
+                  nextS,
+                  nextHidden.length === 0
+                    ? 'Restored all included forecasting models'
+                    : 'Removed forecasting model'
                 );
               }}
             />

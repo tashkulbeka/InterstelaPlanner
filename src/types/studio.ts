@@ -312,6 +312,7 @@ export interface PlannerRuntimeSettings {
   selectedModelByEntity: Record<string, ForecastMethodId>;
   weeklyPriceOverridesByEntity: Record<string, Record<number, number>>;
   customModels?: CustomForecastModelDef[];
+  hiddenBuiltInModels?: BuiltInForecastMethodId[];
 }
 
 export interface BackendStatePayload {
