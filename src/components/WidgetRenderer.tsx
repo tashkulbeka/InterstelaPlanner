@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useMemo } from 'react';
-import { GripVertical, Settings2, Sparkles, Trash2 } from 'lucide-react';
+import React, { useMemo, useRef } from 'react';
+import { ImageDown, Settings2, Sparkles, Trash2 } from 'lucide-react';
 import {
   MODEL_CATALOG,
   applyAggregation,
@@ -10,23 +10,23 @@ import {
 import {
   CartesianPoint,
   CartesianSeries,
+  PromoPaybackSvgChart,
   UniversalCartesianChart,
   UniversalHistogramChart,
   UniversalPieDonutChart,
   UniversalScatterChart,
+  exportCardSvgAsPng,
   fmtVal,
 } from '@/components/InteractiveSvgCharts';
 import type {
   CanonicalDataset,
   CanonicalEntity,
   EntityForecastBundle,
+  EntityPromoEvaluation,
   ForecastMethodId,
-  GridSpan,
   PlannerRuntimeSettings,
   WidgetConfig,
 } from '@/types/studio';
-
-const SNAP_SPANS: GridSpan[] = [3, 4, 6, 8, 9, 12];
 
 const METRIC_LABELS: Record<WidgetConfig['yMetric'], string> = {
   units: 'Units',
@@ -53,13 +53,14 @@ interface WidgetRendererProps {
   horizonWeeks: number;
   selectedModels: ForecastMethodId[];
   forecastBundles: Record<string, EntityForecastBundle>;
+  promoEvaluations: Record<string, EntityPromoEvaluation>;
   settings: PlannerRuntimeSettings;
   seasonFilterValues: string[];
   isBuilderMode?: boolean;
   isSelected?: boolean;
+  explicitHeightPx?: number;
   onSelect?: () => void;
   onDelete?: () => void;
-  onResizeSpan?: (nextSpan: GridSpan) => void;
   onUpdateSettings?: (patch: Partial<PlannerRuntimeSettings>) => void;
 }
 
@@ -71,16 +72,18 @@ export function WidgetRenderer({
   horizonWeeks,
   selectedModels,
   forecastBundles,
+  promoEvaluations,
   settings,
   seasonFilterValues,
   isBuilderMode = false,
   isSelected = false,
+  explicitHeightPx,
   onSelect,
   onDelete,
-  onResizeSpan,
   onUpdateSettings,
 }: WidgetRendererProps) {
-  // Respect optional per-widget entity scope
+  const cardRef = useRef<HTMLDivElement>(null);
+
   const targetEntities = useMemo(() => {
     if (widget.scopedEntities && widget.scopedEntities.length > 0) {
       const sub = filteredEntities.filter((e) =>
@@ -92,7 +95,11 @@ export function WidgetRenderer({
   }, [filteredEntities, widget.scopedEntities]);
 
   const allowedWeeks = useMemo(() => {
-    if (!seasonFilterValues || seasonFilterValues.length === 0 || seasonFilterValues.length >= 4) {
+    if (
+      !seasonFilterValues ||
+      seasonFilterValues.length === 0 ||
+      seasonFilterValues.length >= 4
+    ) {
       return new Set(visibleHistWeeks);
     }
     const out = new Set<string>();
@@ -110,49 +117,29 @@ export function WidgetRenderer({
   const isCurrency = widget.yMetric === 'price' || widget.yMetric === 'revenue';
   const isPct = widget.yMetric === 'discountPct';
 
-  // Drag-to-resize right edge handle in Builder Mode
-  const startSpanResize = (e: React.PointerEvent) => {
-    if (!isBuilderMode || !onResizeSpan) return;
-    e.stopPropagation();
-    e.preventDefault();
-    const cardEl = (e.currentTarget as HTMLElement).closest(
-      '[data-widget-card]'
-    ) as HTMLElement | null;
-    const gridEl = cardEl?.parentElement?.parentElement as HTMLElement | null;
-    if (!cardEl || !gridEl) return;
+  const cardHeight =
+    explicitHeightPx ??
+    (widget.gridH ? widget.gridH * 40 : widget.height || 320);
 
-    const cardLeft = cardEl.getBoundingClientRect().left;
-    const gridWidth = Math.max(300, gridEl.getBoundingClientRect().width);
+  const innerChartHeight = Math.max(120, cardHeight - 86);
 
-    const onMove = (ev: PointerEvent) => {
-      const rawCols = ((ev.clientX - cardLeft) / gridWidth) * 12;
-      let nearest: GridSpan = SNAP_SPANS[0];
-      let minDist = Infinity;
-      for (const sp of SNAP_SPANS) {
-        const d = Math.abs(sp - rawCols);
-        if (d < minDist) {
-          minDist = d;
-          nearest = sp;
-        }
-      }
-      onResizeSpan(nearest);
-    };
+  const isSvgChart =
+    widget.vizType !== 'kpi' &&
+    widget.vizType !== 'forecast_table' &&
+    widget.vizType !== 'promo_table' &&
+    widget.vizType !== 'data_table';
 
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  // Wrapper Card Frame
-  const wrapCard = (body: React.ReactNode, compactKpi = false) => (
+  const wrapCard = (
+    body: React.ReactNode,
+    compactKpi = false,
+    subtitleOverride?: string
+  ) => (
     <div
+      ref={cardRef}
       data-widget-card
+      style={{ height: cardHeight }}
       onClick={isBuilderMode ? onSelect : undefined}
-      className={`group relative rounded-2xl border bg-surface transition-all ${
+      className={`group relative flex flex-col rounded-2xl border bg-surface overflow-hidden transition-shadow ${
         isBuilderMode ? 'cursor-pointer' : ''
       } ${
         isSelected
@@ -160,68 +147,88 @@ export function WidgetRenderer({
           : 'border-border shadow-panel hover:border-border-strong'
       }`}
     >
-      {/* Header */}
       {!compactKpi && (
-        <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <div
+          data-drag-handle
+          className={`shrink-0 flex items-center justify-between gap-2 border-b border-border px-4 py-2.5 bg-surface ${
+            isBuilderMode ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
+        >
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-ink truncate">
               {widget.title}
             </h3>
             <div className="text-[11px] text-muted truncate">
-              {AGG_LABELS[widget.aggregation]} of {METRIC_LABELS[widget.yMetric]} ·{' '}
-              {targetEntities.length}{' '}
-              {targetEntities.length === 1 ? 'series' : 'series'}
+              {subtitleOverride ??
+                `${AGG_LABELS[widget.aggregation]} of ${
+                  METRIC_LABELS[widget.yMetric]
+                } · ${targetEntities.length} series`}
             </div>
           </div>
 
-          {isBuilderMode && (
-            <div className="flex items-center gap-1 shrink-0">
-              <span className="rounded-md bg-subtle border border-border px-2 py-0.5 text-[11px] font-medium text-muted tabular-nums">
-                {widget.span}/12
-              </span>
+          <div className="flex items-center gap-1 shrink-0">
+            {isSvgChart && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onSelect?.();
+                  exportCardSvgAsPng(cardRef.current, widget.title);
                 }}
-                className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-accent"
-                title="Configure visualization"
+                className="opacity-0 group-hover:opacity-100 rounded-md border border-border bg-subtle px-2 py-1 text-[11px] font-medium text-muted hover:text-ink transition-opacity inline-flex items-center gap-1 cursor-pointer"
+                title="Download high-res PNG for PowerPoint report"
               >
-                <Settings2 className="w-3.5 h-3.5" />
+                <ImageDown className="w-3.5 h-3.5" />
+                PNG
               </button>
-              {onDelete && (
+            )}
+
+            {isBuilderMode && (
+              <>
+                <span className="rounded-md bg-subtle border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted tabular-nums">
+                  {widget.gridW ?? widget.span}×{widget.gridH ?? Math.round(cardHeight / 40)}
+                </span>
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onDelete();
+                    onSelect?.();
                   }}
-                  className="rounded-md p-1.5 text-muted hover:bg-semantic-danger-bg hover:text-semantic-danger"
-                  title="Remove from view"
+                  className="rounded-md p-1 text-muted hover:bg-subtle hover:text-accent"
+                  title="Settings"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Settings2 className="w-3.5 h-3.5" />
                 </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className={compactKpi ? 'p-4' : 'p-4'}>{body}</div>
-
-      {/* Right-Edge Drag-to-Resize Handle (Builder Mode) */}
-      {isBuilderMode && onResizeSpan && (
-        <div
-          onPointerDown={startSpanResize}
-          title="Drag right edge to resize width (3, 4, 6, 8, 9, or 12 columns)"
-          className="absolute top-2 bottom-2 -right-2 w-4 flex items-center justify-center cursor-ew-resize z-20 opacity-0 group-hover:opacity-100 transition-opacity"
-        >
-          <div className="h-10 w-3 rounded-full border border-border-strong bg-surface shadow-panel flex items-center justify-center text-muted hover:border-accent hover:text-accent">
-            <GripVertical className="w-3 h-3" />
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete();
+                    }}
+                    className="rounded-md p-1 text-muted hover:bg-semantic-danger-bg hover:text-semantic-danger"
+                    title="Delete"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
+
+      <div
+        data-drag-handle={compactKpi ? true : undefined}
+        className={`flex-1 min-h-0 ${
+          compactKpi
+            ? `p-4 flex flex-col justify-between ${
+                isBuilderMode ? 'cursor-grab active:cursor-grabbing' : ''
+              }`
+            : 'p-3.5 overflow-auto'
+        }`}
+      >
+        {body}
+      </div>
     </div>
   );
 
@@ -262,9 +269,8 @@ export function WidgetRenderer({
             if (obs) wkVals.push(getObservationMetricValue(obs, widget.yMetric));
           });
           if (wkVals.length > 0) {
-            if (widget.aggregation === 'count') {
-              values.push(...wkVals);
-            } else {
+            if (widget.aggregation === 'count') values.push(...wkVals);
+            else {
               values.push(
                 widget.yMetric === 'price' || widget.yMetric === 'discountPct'
                   ? applyAggregation(wkVals, 'avg')
@@ -278,18 +284,25 @@ export function WidgetRenderer({
     const resultVal = applyAggregation(values, widget.aggregation);
 
     return wrapCard(
-      <div className="space-y-1.5">
+      <>
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-muted truncate">
             {widget.title}
           </span>
-          {isBuilderMode && (
-            <span className="text-[10px] text-muted tabular-nums">
-              {widget.span}/12
-            </span>
+          {isBuilderMode && onDelete && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+              className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-muted hover:text-semantic-danger"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
-        <div className="text-2xl font-bold text-ink tabular-nums tracking-tight">
+        <div className="text-2xl font-bold text-ink tabular-nums tracking-tight my-auto">
           {fmtVal(
             resultVal,
             widget.aggregation === 'count' ? false : isCurrency,
@@ -302,12 +315,186 @@ export function WidgetRenderer({
             ? `Next ${horizonWeeks}W forecast`
             : `${allowedWeeks.size}W history`}
         </div>
-      </div>,
+      </>,
       true
     );
   }
 
-  // 2. HISTOGRAM
+  // 2. TASK 2: ACTUAL DEMAND VS EXPECTED BASELINE & HOLIDAY/PROMO DECOMPOSITION
+  if (widget.vizType === 'demand_expectation') {
+    const histFiltered = visibleHistWeeks.filter((w) => allowedWeeks.has(w));
+    const pts: CartesianPoint[] = histFiltered.map((wk) => {
+      let act = 0;
+      let exp = 0;
+      let regBase = 0;
+      targetEntities.forEach((ent) => {
+        const ep = promoEvaluations[ent.id]?.expectationTimeline[wk];
+        if (ep) {
+          act += ep.actualUnits;
+          exp += ep.expectedUnits;
+          regBase += ep.regularBaselineUnits;
+        }
+      });
+      const denom = widget.aggregation === 'avg' ? Math.max(1, targetEntities.length) : 1;
+      return {
+        xLabel: wk.slice(2),
+        fullLabel: wk,
+        values: {
+          actual: act / denom,
+          expected: exp / denom,
+          regularBase: regBase / denom,
+        },
+      };
+    });
+
+    return wrapCard(
+      <UniversalCartesianChart
+        data={pts}
+        series={[
+          { key: 'actual', label: 'Actual Sales', color: '#111827' },
+          {
+            key: 'expected',
+            label: 'Expected (Price + Seasonality)',
+            color: '#1b64be',
+          },
+          {
+            key: 'regularBase',
+            label: 'Counterfactual at Regular Price',
+            color: '#e85d04',
+            dashed: true,
+          },
+        ]}
+        mode="line"
+        svgHeight={innerChartHeight - 24}
+      />,
+      false,
+      `Actual vs. Expected Demand & Counterfactual Regular-Price Baseline (${targetEntities.length} series)`
+    );
+  }
+
+  // 3. TASK 2: PROMOTION PAYBACK & BREAK-EVEN JUSTIFICATION CHART
+  if (widget.vizType === 'promo_payback') {
+    const allEvs = targetEntities
+      .flatMap((ent) => promoEvaluations[ent.id]?.promoEvents ?? [])
+      .filter((ev) => allowedWeeks.has(ev.week))
+      .sort((a, b) => a.week.localeCompare(b.week))
+      .slice(-40)
+      .map((ev) => ({
+        label: ev.week.slice(5),
+        fullLabel: `${ev.entityId} · ${ev.week} (-${ev.discountPct.toFixed(0)}%)`,
+        actualUnits: ev.actualUnits,
+        baselineUnits: ev.regularBaselineUnits,
+        actualUpliftPct: ev.actualUpliftPct,
+        breakevenRevPct: ev.breakevenRevUpliftPct,
+        netRevDelta: ev.netRevenueDelta,
+        justifiesRev: ev.justifiesRevenue,
+      }));
+
+    const justifiedCnt = allEvs.filter((e) => e.justifiesRev).length;
+
+    return wrapCard(
+      <PromoPaybackSvgChart
+        events={allEvs}
+        svgHeight={innerChartHeight - 26}
+      />,
+      false,
+      `${justifiedCnt} of ${allEvs.length} discount weeks generated enough extra volume to preserve revenue`
+    );
+  }
+
+  // 4. TASK 3: OUT-OF-SAMPLE HOLDOUT BACKTEST + FORWARD FORECAST GRAPH
+  if (widget.vizType === 'holdout_backtest') {
+    const refBundle = forecastBundles[targetEntities[0]?.id];
+    const holdWeeks =
+      refBundle?.models.arimax?.holdoutWeeksList ??
+      visibleHistWeeks.slice(-settings.holdoutWeeks);
+    const holdSet = new Set(holdWeeks);
+    const preHoldWeeks = visibleHistWeeks
+      .filter((w) => !holdSet.has(w))
+      .slice(-26);
+
+    const pts: CartesianPoint[] = [
+      ...preHoldWeeks.map((wk) => {
+        let sumU = 0;
+        targetEntities.forEach((ent) => {
+          const obs = dataset.observationsByEntity[ent.id]?.find(
+            (o) => o.week === wk
+          );
+          sumU += obs?.cleanSales ?? 0;
+        });
+        return {
+          xLabel: wk.slice(2),
+          fullLabel: `${wk} (Train)`,
+          values: { actual: sumU },
+        };
+      }),
+      ...holdWeeks.map((wk, hIdx) => {
+        let actSum = 0;
+        const vals: Record<string, number | null> = {};
+        targetEntities.forEach((ent) => {
+          const b = forecastBundles[ent.id];
+          actSum += b?.models.arimax?.holdoutActuals[hIdx] ?? 0;
+        });
+        vals.actual = actSum;
+        selectedModels.forEach((mId) => {
+          let predSum = 0;
+          targetEntities.forEach((ent) => {
+            predSum +=
+              forecastBundles[ent.id]?.models[mId]?.holdoutPredicted[hIdx] ?? 0;
+          });
+          vals[`fc_${mId}`] = predSum;
+        });
+        return {
+          xLabel: wk.slice(2),
+          fullLabel: `${wk} (Held-Out Test)`,
+          values: vals,
+        };
+      }),
+      ...dataset.extended52Weeks.slice(0, horizonWeeks).map((wk, fIdx) => {
+        const vals: Record<string, number | null> = {};
+        selectedModels.forEach((mId) => {
+          let fcSum = 0;
+          targetEntities.forEach((ent) => {
+            fcSum +=
+              forecastBundles[ent.id]?.models[mId]?.forecast52[fIdx] ?? 0;
+          });
+          vals[`fc_${mId}`] = fcSum;
+        });
+        return {
+          xLabel: wk.slice(2),
+          fullLabel: `${wk} (Out-of-Sample Forecast)`,
+          isForecast: true,
+          values: vals,
+        };
+      }),
+    ];
+
+    const specs: CartesianSeries[] = [
+      { key: 'actual', label: 'Actual Sales', color: '#111827' },
+      ...selectedModels.map((mId) => {
+        const cat = MODEL_CATALOG.find((m) => m.id === mId)!;
+        return {
+          key: `fc_${mId}`,
+          label: `${cat.shortLabel} (Holdout + Forecast)`,
+          color: cat.color,
+        };
+      }),
+    ];
+
+    return wrapCard(
+      <UniversalCartesianChart
+        data={pts}
+        series={specs}
+        mode="line"
+        svgHeight={innerChartHeight - 24}
+        forecastStartIndex={preHoldWeeks.length}
+      />,
+      false,
+      `Held-out ${holdWeeks.length}W validation window + next ${horizonWeeks}W forecast`
+    );
+  }
+
+  // 5. HISTOGRAM
   if (widget.vizType === 'histogram') {
     const rawValues: number[] = [];
     targetEntities.forEach((ent) => {
@@ -323,13 +510,13 @@ export function WidgetRenderer({
       <UniversalHistogramChart
         values={rawValues}
         binsCount={widget.histogramBins ?? 12}
-        svgHeight={(widget.height ?? 320) - 72}
+        svgHeight={innerChartHeight}
         isCurrency={isCurrency}
       />
     );
   }
 
-  // 3. PIE / DONUT CHART
+  // 6. PIE / DONUT CHART
   if (widget.vizType === 'pie') {
     const groupField = widget.xAxis === 'week' ? 'product' : widget.xAxis;
     const buckets = new Map<string, number[]>();
@@ -365,13 +552,13 @@ export function WidgetRenderer({
     return wrapCard(
       <UniversalPieDonutChart
         slices={slices}
-        svgHeight={(widget.height ?? 320) - 72}
+        svgHeight={innerChartHeight}
         isCurrency={widget.aggregation === 'count' ? false : isCurrency}
       />
     );
   }
 
-  // 4. SCATTER PLOT
+  // 7. SCATTER PLOT
   if (widget.vizType === 'scatter') {
     const pts: { x: number; y: number; label: string }[] = [];
     targetEntities.forEach((ent) => {
@@ -397,12 +584,140 @@ export function WidgetRenderer({
         points={pts}
         xLabel={widget.xAxis === 'price' ? 'Price (€)' : 'Index'}
         yLabel={METRIC_LABELS[widget.yMetric]}
-        svgHeight={(widget.height ?? 320) - 72}
+        svgHeight={innerChartHeight}
       />
     );
   }
 
-  // 5. FORECASTING MODELS COMPARISON TABLE (All 10 Models!)
+  // 8. TASK 2: PROMOTION PAYBACK & REGIONAL ELASTICITY AUDIT TABLE
+  if (widget.vizType === 'promo_table') {
+    return wrapCard(
+      <div className="space-y-3">
+        {onUpdateSettings && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="text-muted">Promo Cut Threshold:</span>
+              <select
+                value={settings.promoThresholdPct}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    promoThresholdPct: Number(e.target.value),
+                  })
+                }
+                className="rounded-md border border-border bg-subtle px-2 py-1 font-medium text-ink"
+              >
+                {[10, 15, 20, 25].map((p) => (
+                  <option key={p} value={p}>
+                    ≥{p}% off Ref Price
+                  </option>
+                ))}
+              </select>
+
+              <span className="text-muted ml-2">Regular Margin:</span>
+              <input
+                type="number"
+                min={15}
+                max={85}
+                step={5}
+                value={settings.grossMarginPct}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    grossMarginPct: Number(e.target.value) || 45,
+                  })
+                }
+                className="w-16 rounded-md border border-border bg-subtle px-2 py-1 text-right font-medium text-ink tabular-nums"
+              />
+              <span className="text-muted">%</span>
+            </div>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-border bg-subtle text-muted">
+                <th className="py-2 px-3 font-semibold">Series</th>
+                <th className="py-2 px-2.5 font-semibold">Region</th>
+                <th className="py-2 px-2.5 font-semibold text-right">
+                  Price Elasticity
+                </th>
+                <th className="py-2 px-2.5 font-semibold text-right">
+                  10% Cut Effect
+                </th>
+                <th className="py-2 px-2.5 font-semibold text-right">
+                  Promo Weeks
+                </th>
+                <th className="py-2 px-2.5 font-semibold text-right">
+                  Rev-Justified
+                </th>
+                <th className="py-2 px-2.5 font-semibold text-right">
+                  Net Revenue Δ
+                </th>
+                <th className="py-2 px-3 font-semibold text-right">
+                  Net Margin Δ
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {targetEntities.map((ent) => {
+                const pe = promoEvaluations[ent.id];
+                if (!pe) return null;
+                return (
+                  <tr key={ent.id} className="hover:bg-subtle/60">
+                    <td className="py-2 px-3 font-semibold text-ink">{ent.id}</td>
+                    <td className="py-2 px-2.5 text-muted">{ent.region}</td>
+                    <td className="py-2 px-2.5 text-right tabular-nums text-ink">
+                      {pe.priceElasticity.toFixed(2)}
+                    </td>
+                    <td className="py-2 px-2.5 text-right font-medium tabular-nums text-ink">
+                      {pe.upliftPer10PctCut >= 0 ? '+' : ''}
+                      {pe.upliftPer10PctCut.toFixed(1)}%
+                    </td>
+                    <td className="py-2 px-2.5 text-right tabular-nums text-muted">
+                      {pe.promoWeeksCount}
+                    </td>
+                    <td className="py-2 px-2.5 text-right tabular-nums text-ink">
+                      {pe.justifiedRevCount}/{pe.promoWeeksCount}
+                    </td>
+                    <td className="py-2 px-2.5 text-right tabular-nums">
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-semibold ${
+                          pe.netRevenueImpact >= 0
+                            ? 'bg-semantic-success-bg text-semantic-success'
+                            : 'bg-semantic-danger-bg text-semantic-danger'
+                        }`}
+                      >
+                        {pe.netRevenueImpact >= 0 ? '+' : ''}
+                        {fmtVal(pe.netRevenueImpact, true)}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-right tabular-nums">
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-semibold ${
+                          pe.netMarginImpact >= 0
+                            ? 'bg-semantic-success-bg text-semantic-success'
+                            : 'bg-semantic-danger-bg text-semantic-danger'
+                        }`}
+                      >
+                        {pe.netMarginImpact >= 0 ? '+' : ''}
+                        {fmtVal(pe.netMarginImpact, true)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>,
+      false,
+      'Cross-region elasticity, break-even win rate, and net EUR revenue & gross-margin impact'
+    );
+  }
+
+  // 9. FORECASTING MODELS COMPARISON TABLE (Task 3: Out-of-Sample MAPE & Bias)
   if (widget.vizType === 'forecast_table') {
     const activeModelList = MODEL_CATALOG.filter((m) =>
       selectedModels.includes(m.id)
@@ -442,81 +757,106 @@ export function WidgetRenderer({
     const bestId = [...rows].sort((a, b) => a.mape - b.mape)[0]?.id;
 
     return wrapCard(
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-border bg-subtle text-muted">
-              <th className="py-2.5 px-3 font-semibold">Forecasting Model</th>
-              <th className="py-2.5 px-3 font-semibold">Details</th>
-              <th className="py-2.5 px-3 font-semibold text-right">Holdout MAPE</th>
-              <th className="py-2.5 px-3 font-semibold text-right">Accuracy</th>
-              <th className="py-2.5 px-3 font-semibold text-right">Bias</th>
-              <th className="py-2.5 px-3 font-semibold text-right">
-                {horizonWeeks}W Forecast
-              </th>
-              {onUpdateSettings && (
-                <th className="py-2.5 px-3 font-semibold text-right">Action</th>
-              )}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {rows.map((r) => (
-              <tr key={r.id} className="hover:bg-subtle/60">
-                <td className="py-2.5 px-3 font-semibold text-ink">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: r.color }}
-                    />
-                    <span>{r.name}</span>
-                    {r.id === bestId && (
-                      <span className="rounded-full bg-semantic-success-bg px-2 py-0.5 text-[10px] font-semibold text-semantic-success">
-                        Best Fit
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td className="py-2.5 px-3 text-muted">{r.params}</td>
-                <td className="py-2.5 px-3 text-right font-semibold text-ink tabular-nums">
-                  {r.mape.toFixed(1)}%
-                </td>
-                <td className="py-2.5 px-3 text-right text-muted tabular-nums">
-                  {r.accuracy.toFixed(1)}%
-                </td>
-                <td className="py-2.5 px-3 text-right text-muted tabular-nums">
-                  {r.bias >= 0 ? '+' : ''}
-                  {r.bias.toFixed(1)}%
-                </td>
-                <td className="py-2.5 px-3 text-right font-semibold text-ink tabular-nums">
-                  {Math.round(r.totalFc).toLocaleString()}
-                </td>
+      <div className="space-y-2.5">
+        {onUpdateSettings && (
+          <div className="flex items-center justify-end gap-2 text-xs">
+            <span className="text-muted">Held-out sample window:</span>
+            <select
+              value={settings.holdoutWeeks}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) =>
+                onUpdateSettings({
+                  holdoutWeeks: Number(e.target.value) as 8 | 13 | 20,
+                })
+              }
+              className="rounded-md border border-border bg-subtle px-2 py-1 font-medium text-ink"
+            >
+              <option value={8}>Last 8 Weeks</option>
+              <option value={13}>Last 13 Weeks (KLU Standard)</option>
+              <option value={20}>Last 20 Weeks</option>
+            </select>
+          </div>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-border bg-subtle text-muted">
+                <th className="py-2 px-3 font-semibold">Forecasting Model</th>
+                <th className="py-2 px-3 font-semibold">Specification</th>
+                <th className="py-2 px-3 font-semibold text-right">
+                  Out-of-Sample MAPE
+                </th>
+                <th className="py-2 px-3 font-semibold text-right">Accuracy</th>
+                <th className="py-2 px-3 font-semibold text-right">Bias (MPE)</th>
+                <th className="py-2 px-3 font-semibold text-right">
+                  {horizonWeeks}W Forecast
+                </th>
                 {onUpdateSettings && (
-                  <td className="py-2.5 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const next = { ...settings.selectedModelByEntity };
-                        targetEntities.forEach((ent) => {
-                          next[ent.id] = r.id;
-                        });
-                        onUpdateSettings({ selectedModelByEntity: next });
-                      }}
-                      className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent hover:text-accent cursor-pointer"
-                    >
-                      Select
-                    </button>
-                  </td>
+                  <th className="py-2 px-3 font-semibold text-right">Apply</th>
                 )}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {rows.map((r) => (
+                <tr key={r.id} className="hover:bg-subtle/60">
+                  <td className="py-2 px-3 font-semibold text-ink">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: r.color }}
+                      />
+                      <span>{r.name}</span>
+                      {r.id === bestId && (
+                        <span className="rounded-full bg-semantic-success-bg px-2 py-0.5 text-[10px] font-semibold text-semantic-success">
+                          Lowest MAPE
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-2 px-3 text-muted">{r.params}</td>
+                  <td className="py-2 px-3 text-right font-semibold text-ink tabular-nums">
+                    {r.mape.toFixed(1)}%
+                  </td>
+                  <td className="py-2 px-3 text-right text-muted tabular-nums">
+                    {r.accuracy.toFixed(1)}%
+                  </td>
+                  <td className="py-2 px-3 text-right text-muted tabular-nums">
+                    {r.bias >= 0 ? '+' : ''}
+                    {r.bias.toFixed(1)}%
+                  </td>
+                  <td className="py-2 px-3 text-right font-semibold text-ink tabular-nums">
+                    {Math.round(r.totalFc).toLocaleString()}
+                  </td>
+                  {onUpdateSettings && (
+                    <td className="py-2 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const next = { ...settings.selectedModelByEntity };
+                          targetEntities.forEach((ent) => {
+                            next[ent.id] = r.id;
+                          });
+                          onUpdateSettings({ selectedModelByEntity: next });
+                        }}
+                        className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent hover:text-accent cursor-pointer"
+                      >
+                        Select
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>,
+      false,
+      `Evaluated on identical ${settings.holdoutWeeks}W held-out test sample (lower MAPE = higher accuracy)`
     );
   }
 
-  // 6. DATA / SUMMARY & INTERACTIVE SCHEDULE TABLE
+  // 10. DATA / SUMMARY & INTERACTIVE SCHEDULE TABLE
   if (widget.vizType === 'data_table') {
     return wrapCard(
       <div className="space-y-2.5">
@@ -536,7 +876,7 @@ export function WidgetRenderer({
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-subtle px-2.5 py-1 text-xs font-medium text-ink hover:border-accent cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-accent" />
-              Auto-Assign Best Model per Series
+              Auto-Assign Lowest MAPE Model per Series
             </button>
           </div>
         )}
@@ -544,18 +884,18 @@ export function WidgetRenderer({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-border bg-subtle text-muted">
-                <th className="py-2.5 px-3 font-semibold">Series</th>
-                <th className="py-2.5 px-3 font-semibold">Region</th>
-                <th className="py-2.5 px-3 font-semibold">Product</th>
-                <th className="py-2.5 px-3 font-semibold text-right">
+                <th className="py-2 px-3 font-semibold">Series</th>
+                <th className="py-2 px-3 font-semibold">Region</th>
+                <th className="py-2 px-3 font-semibold">Product</th>
+                <th className="py-2 px-3 font-semibold text-right">
                   Hist {AGG_LABELS[widget.aggregation]}
                 </th>
-                <th className="py-2.5 px-3 font-semibold">Selected Model</th>
-                <th className="py-2.5 px-3 font-semibold text-right">MAPE</th>
-                <th className="py-2.5 px-3 font-semibold text-right">
-                  Planned Price (€)
+                <th className="py-2 px-3 font-semibold">Selected Model</th>
+                <th className="py-2 px-3 font-semibold text-right">MAPE</th>
+                <th className="py-2 px-3 font-semibold text-right">
+                  Assumed Price (€)
                 </th>
-                <th className="py-2.5 px-3 font-semibold text-right">
+                <th className="py-2 px-3 font-semibold text-right">
                   {horizonWeeks}W Forecast
                 </th>
               </tr>
@@ -662,7 +1002,7 @@ export function WidgetRenderer({
     );
   }
 
-  // 7. LINE / BAR / AREA CHART (Supports both Timeline X-Axis with Multi-Model Forecast AND Categorical X-Axis!)
+  // 11. LINE / BAR / AREA CHART
   const mode: 'line' | 'bar' | 'area' =
     widget.vizType === 'bar'
       ? 'bar'
@@ -685,7 +1025,6 @@ export function WidgetRenderer({
         actual: actualAgg,
       };
 
-      // Seamlessly connect last historical week to forecast lines
       if (
         widget.includeForecast &&
         idx === arr.length - 1 &&
@@ -770,7 +1109,7 @@ export function WidgetRenderer({
         data={points}
         series={seriesSpecs}
         mode={mode}
-        svgHeight={(widget.height ?? 320) - 72}
+        svgHeight={innerChartHeight - (seriesSpecs.length > 1 ? 24 : 0)}
         showConfidence={widget.includeForecast && widget.showConfidence}
         forecastStartIndex={
           widget.includeForecast ? histFiltered.length - 1 : undefined
@@ -781,7 +1120,7 @@ export function WidgetRenderer({
     );
   }
 
-  // Categorical X-Axis (Product, Region, Entity, Season, Promo Status)
+  // Categorical X-Axis
   const groupBuckets = new Map<string, number[]>();
   targetEntities.forEach((ent) => {
     (dataset.observationsByEntity[ent.id] ?? []).forEach((obs) => {
@@ -823,7 +1162,7 @@ export function WidgetRenderer({
         },
       ]}
       mode={mode}
-      svgHeight={(widget.height ?? 320) - 72}
+      svgHeight={innerChartHeight}
       isCurrency={widget.aggregation === 'count' ? false : isCurrency}
       isPct={isPct}
     />

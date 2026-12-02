@@ -887,3 +887,237 @@ export function UniversalScatterChart({
     </div>
   );
 }
+
+/**
+ * 5. Promotion Payback Chart (Actual Units vs Counterfactual Regular Baseline, Green = Justifies Discount, Red = Dilutive)
+ */
+export function PromoPaybackSvgChart({
+  events,
+  svgHeight,
+}: {
+  events: {
+    label: string;
+    fullLabel: string;
+    actualUnits: number;
+    baselineUnits: number;
+    actualUpliftPct: number;
+    breakevenRevPct: number;
+    netRevDelta: number;
+    justifiesRev: boolean;
+  }[];
+  svgHeight: number;
+}) {
+  const { ref, width: W } = useMeasuredWidth(580);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const H = Math.max(150, svgHeight);
+  const padL = 52;
+  const padR = 16;
+  const padT = 16;
+  const padB = 28;
+  const plotW = Math.max(40, W - padL - padR);
+  const plotH = Math.max(40, H - padT - padB);
+
+  if (events.length === 0) {
+    return (
+      <div
+        ref={ref}
+        style={{ height: H }}
+        className="flex items-center justify-center text-xs text-muted"
+      >
+        No price-cut weeks detected in selected scope
+      </div>
+    );
+  }
+
+  const yMax =
+    Math.max(...events.map((e) => Math.max(e.actualUnits, e.baselineUnits)), 10) *
+    1.12;
+  const xAt = (i: number) =>
+    padL + ((i + 0.5) / Math.max(1, events.length)) * plotW;
+  const yAt = (v: number) => padT + plotH - (v / yMax) * plotH;
+  const barW = Math.max(4, Math.min(22, (plotW / events.length) * 0.66));
+
+  const basePath = events
+    .map(
+      (e, i) =>
+        `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(e.baselineUnits).toFixed(1)}`
+    )
+    .join(' ');
+
+  const xStep = Math.max(1, Math.ceil(events.length / Math.max(3, Math.floor(plotW / 80))));
+  const hovered = hoverIdx !== null ? events[hoverIdx] : null;
+
+  return (
+    <div ref={ref} className="w-full select-none">
+      <div className="flex flex-wrap items-center gap-4 pb-1.5 text-xs text-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#15803d]" />
+          <span className="text-ink font-medium">Justifies Discount (Rev+)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#dc2626]" />
+          <span className="text-ink font-medium">Below Break-Even (Rev-)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-0.5 w-3.5 bg-[#111827]" />
+          <span className="text-ink font-medium">Regular-Price Baseline</span>
+        </span>
+      </div>
+
+      <div className="relative">
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block w-full">
+          {[0, 0.5, 1].map((t, i) => {
+            const tv = t * yMax;
+            return (
+              <g key={i}>
+                <line
+                  x1={padL}
+                  x2={W - padR}
+                  y1={yAt(tv)}
+                  y2={yAt(tv)}
+                  stroke="#edf1f7"
+                />
+                <text
+                  x={padL - 8}
+                  y={yAt(tv) + 4}
+                  textAnchor="end"
+                  fontSize={11}
+                  fill="#64748b"
+                >
+                  {fmtVal(tv)}
+                </text>
+              </g>
+            );
+          })}
+
+          {events.map((ev, idx) => {
+            const y = yAt(ev.actualUnits);
+            const h = Math.max(1.5, yAt(0) - y);
+            return (
+              <rect
+                key={idx}
+                x={xAt(idx) - barW / 2}
+                y={y}
+                width={barW}
+                height={h}
+                rx={2.5}
+                fill={ev.justifiesRev ? '#15803d' : '#dc2626'}
+                fillOpacity={hoverIdx === idx ? 1 : 0.84}
+                onMouseEnter={() => setHoverIdx(idx)}
+                onMouseLeave={() => setHoverIdx(null)}
+              />
+            );
+          })}
+
+          <path
+            d={basePath}
+            fill="none"
+            stroke="#111827"
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+
+          <line
+            x1={padL}
+            x2={W - padR}
+            y1={padT + plotH}
+            y2={padT + plotH}
+            stroke="#cbd5e1"
+          />
+          {events.map((ev, idx) =>
+            idx % xStep === 0 ? (
+              <text
+                key={idx}
+                x={xAt(idx)}
+                y={H - 7}
+                textAnchor="middle"
+                fontSize={10.5}
+                fill="#64748b"
+              >
+                {ev.label}
+              </text>
+            ) : null
+          )}
+        </svg>
+
+        {hovered && (
+          <div className="pointer-events-none absolute top-2 right-3 z-20 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs shadow-modal tabular-nums">
+            <div className="font-semibold text-ink">{hovered.fullLabel}</div>
+            <div className="mt-1 space-y-0.5 text-muted">
+              <div>
+                Actual: <strong className="text-ink">{fmtVal(hovered.actualUnits)} u</strong> ·{' '}
+                Regular Est: <strong className="text-ink">{fmtVal(hovered.baselineUnits)} u</strong>
+              </div>
+              <div>
+                Uplift: <strong className="text-ink">{hovered.actualUpliftPct >= 0 ? '+' : ''}{hovered.actualUpliftPct.toFixed(0)}%</strong>{' '}
+                (Needed: +{hovered.breakevenRevPct.toFixed(0)}%)
+              </div>
+              <div
+                className={
+                  hovered.justifiesRev
+                    ? 'font-semibold text-semantic-success'
+                    : 'font-semibold text-semantic-danger'
+                }
+              >
+                Net Revenue Δ: {hovered.netRevDelta >= 0 ? '+' : ''}
+                {fmtVal(hovered.netRevDelta, true)}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Exports any card's rendered SVG + Title cleanly as a 2x Retina PNG for PowerPoint reports.
+ */
+export function exportCardSvgAsPng(cardEl: HTMLElement | null, title: string) {
+  if (!cardEl) return;
+  const svgEl = cardEl.querySelector('svg');
+  if (!svgEl) return;
+
+  const rect = svgEl.getBoundingClientRect();
+  const w = Math.max(400, Math.round(rect.width));
+  const h = Math.max(220, Math.round(rect.height));
+  const headerH = 44;
+  const scale = 2;
+
+  const clone = svgEl.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('width', String(w));
+  clone.setAttribute('height', String(h));
+
+  const xml = new XMLSerializer().serializeToString(clone);
+  const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = (w + 32) * scale;
+    canvas.height = (h + headerH + 24) * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w + 32, h + headerH + 24);
+
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(title, 16, 28);
+
+    ctx.drawImage(img, 16, headerH);
+    URL.revokeObjectURL(url);
+
+    const pngUrl = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = pngUrl;
+    a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.png`;
+    a.click();
+  };
+  img.src = url;
+}

@@ -76,7 +76,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       'updated_at',
     ],
     ...state.views.map((v) => [
-      'v2',
+      'v3',
       v.id,
       v.name,
       v.category,
@@ -166,8 +166,8 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
     );
     const parsedViews: SavedView[] = [];
     for (const r of rows) {
-      // Only load v2 schema rows so legacy v1 widgets don't override clean v2 defaults
-      if (String(r['schema_version'] || '') !== 'v2') continue;
+      // Only load v3 schema rows so legacy v1/v2 widgets don't override clean Task 1-3 defaults
+      if (String(r['schema_version'] || '') !== 'v3') continue;
       const id = String(r['view_id'] || '').trim();
       if (!id) continue;
 
@@ -184,27 +184,49 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
         if (r['widgets_json']) {
           const parsedW = JSON.parse(String(r['widgets_json']));
           if (Array.isArray(parsedW) && parsedW.length > 0) {
-            widgets = parsedW.map((w: Record<string, unknown>, i: number) => ({
-              id: String(w.id || `w-${i}`),
-              title: String(w.title || 'Visualization'),
-              vizType: (w.vizType as WidgetConfig['vizType']) || 'line',
-              span: ([3, 4, 6, 8, 9, 12].includes(Number(w.span))
-                ? Number(w.span)
-                : 6) as GridSpan,
-              height: ([260, 320, 400].includes(Number(w.height))
-                ? Number(w.height)
-                : 320) as 260 | 320 | 400,
-              xAxis: (w.xAxis as WidgetConfig['xAxis']) || 'week',
-              yMetric: (w.yMetric as WidgetConfig['yMetric']) || 'units',
-              aggregation: (w.aggregation as WidgetConfig['aggregation']) || 'sum',
-              includeForecast: Boolean(w.includeForecast ?? true),
-              showConfidence: Boolean(w.showConfidence ?? true),
-              showBaseline: Boolean(w.showBaseline ?? false),
-              histogramBins: Number(w.histogramBins) || 12,
-              scopedEntities: Array.isArray(w.scopedEntities)
-                ? (w.scopedEntities as string[])
-                : undefined,
-            }));
+            widgets = parsedW.map((w: Record<string, unknown>, i: number) => {
+              const spanNum = Math.min(
+                12,
+                Math.max(2, Math.round(Number(w.gridW ?? w.span) || 6))
+              ) as GridSpan;
+              const heightNum = Math.min(
+                800,
+                Math.max(120, Math.round(Number(w.height) || 320))
+              );
+              return {
+                id: String(w.id || `w-${i}`),
+                title: String(w.title || 'Visualization'),
+                vizType: (w.vizType as WidgetConfig['vizType']) || 'line',
+                span: spanNum,
+                height: heightNum,
+                gridX:
+                  w.gridX !== undefined && Number.isFinite(Number(w.gridX))
+                    ? Number(w.gridX)
+                    : undefined,
+                gridY:
+                  w.gridY !== undefined && Number.isFinite(Number(w.gridY))
+                    ? Number(w.gridY)
+                    : undefined,
+                gridW:
+                  w.gridW !== undefined && Number.isFinite(Number(w.gridW))
+                    ? Number(w.gridW)
+                    : spanNum,
+                gridH:
+                  w.gridH !== undefined && Number.isFinite(Number(w.gridH))
+                    ? Number(w.gridH)
+                    : Math.round(heightNum / 40),
+                xAxis: (w.xAxis as WidgetConfig['xAxis']) || 'week',
+                yMetric: (w.yMetric as WidgetConfig['yMetric']) || 'units',
+                aggregation: (w.aggregation as WidgetConfig['aggregation']) || 'sum',
+                includeForecast: Boolean(w.includeForecast ?? true),
+                showConfidence: Boolean(w.showConfidence ?? true),
+                showBaseline: Boolean(w.showBaseline ?? false),
+                histogramBins: Number(w.histogramBins) || 12,
+                scopedEntities: Array.isArray(w.scopedEntities)
+                  ? (w.scopedEntities as string[])
+                  : undefined,
+              };
+            });
           }
         }
       } catch {

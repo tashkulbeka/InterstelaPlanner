@@ -57,7 +57,7 @@ export interface FilterDefinition {
   datasetId: string;
   fieldKey: string;
   label: string;
-  sourceHeaders: string[]; // headers connected via the visual drag-wire mapper
+  sourceHeaders: string[];
   role: HeaderRole | 'model';
   controlType: FilterControlType;
   enabled: boolean;
@@ -66,9 +66,9 @@ export interface FilterDefinition {
 }
 
 export interface EmptyCellMapRow {
-  rowLabel: string; // e.g., column/series name (North 1..South 5)
+  rowLabel: string;
   cells: {
-    colLabel: string; // e.g., week date or row index
+    colLabel: string;
     isEmpty: boolean;
   }[];
   emptyCount: number;
@@ -131,6 +131,9 @@ export interface ModelEvaluation {
   biasMpe: number;
   biasDirection: 'Over-forecasts' | 'Under-forecasts' | 'Balanced';
   fittedHistorical: (number | null)[];
+  holdoutWeeksList: string[];
+  holdoutActuals: number[];
+  holdoutPredicted: number[];
   forecast52: number[];
   ciLow52: number[];
   ciHigh52: number[];
@@ -145,6 +148,55 @@ export interface EntityForecastBundle {
   models: Record<ForecastMethodId, ModelEvaluation>;
 }
 
+export interface PromoWeekRow {
+  entityId: string;
+  region: string;
+  product: string;
+  week: string;
+  actualPrice: number;
+  referencePrice: number;
+  discountPct: number;
+  seasonEvent: string;
+  actualUnits: number;
+  regularBaselineUnits: number;
+  extraUnits: number;
+  actualUpliftPct: number;
+  breakevenRevUpliftPct: number;
+  breakevenMarginUpliftPct: number | null;
+  netRevenueDelta: number;
+  netMarginDelta: number;
+  justifiesRevenue: boolean;
+  justifiesMargin: boolean;
+}
+
+export interface ExpectationPoint {
+  week: string;
+  actualUnits: number;
+  expectedUnits: number;
+  regularBaselineUnits: number;
+  deviationPct: number;
+  zScore: number;
+  isAnomaly: boolean;
+  driver: 'Price Cut + Holiday' | 'Price Cut' | 'Holiday Peak' | 'Unexplained Shift' | 'Normal';
+}
+
+export interface EntityPromoEvaluation {
+  entityId: string;
+  region: string;
+  product: string;
+  priceElasticity: number;
+  upliftPer10PctCut: number;
+  rSquared: number;
+  promoWeeksCount: number;
+  justifiedRevCount: number;
+  justifiedMarginCount: number;
+  totalExtraUnits: number;
+  netRevenueImpact: number;
+  netMarginImpact: number;
+  expectationTimeline: Record<string, ExpectationPoint>;
+  promoEvents: PromoWeekRow[];
+}
+
 export type VizType =
   | 'line'
   | 'bar'
@@ -152,8 +204,12 @@ export type VizType =
   | 'histogram'
   | 'pie'
   | 'scatter'
+  | 'demand_expectation'
+  | 'promo_payback'
+  | 'holdout_backtest'
   | 'kpi'
   | 'forecast_table'
+  | 'promo_table'
   | 'data_table';
 
 export type XAxisField =
@@ -180,14 +236,18 @@ export type AggregationMethod =
   | 'max'
   | 'median';
 
-export type GridSpan = 3 | 4 | 6 | 8 | 9 | 12;
+export type GridSpan = number; // 2..12 columns on the magnetic dot grid
 
 export interface WidgetConfig {
   id: string;
   title: string;
   vizType: VizType;
-  span: GridSpan;
-  height: 260 | 320 | 400;
+  span: number; // 2..12 columns
+  height: number; // pixel height (snapped to 40px dot-grid rows: e.g. 160..680)
+  gridX?: number; // 0..11 column start on magnetic 2D canvas
+  gridY?: number; // 0..N row start (each row = 40px = 2 dots)
+  gridW?: number; // 2..12 column width
+  gridH?: number; // 3..18 row height (40px per row)
   xAxis: XAxisField;
   yMetric: YMetricField;
   aggregation: AggregationMethod;
@@ -195,7 +255,7 @@ export interface WidgetConfig {
   showConfidence: boolean;
   showBaseline: boolean;
   histogramBins?: number;
-  scopedEntities?: string[]; // optional per-widget entity subset
+  scopedEntities?: string[];
 }
 
 export interface SavedView {
@@ -203,11 +263,11 @@ export interface SavedView {
   name: string;
   category: string;
   datasetId: string;
-  attachedFilterKeys: string[]; // includes 'date_range', 'forecast_models', plus filter fieldKeys
+  attachedFilterKeys: string[];
   filterSelections: Record<string, string[]>;
   selectedModels: ForecastMethodId[];
-  horizonWeeks: number; // 1..52
-  lookbackWeeks: number; // 1..52
+  horizonWeeks: number;
+  lookbackWeeks: number;
   useFullHistory: boolean;
   dateFrom: string;
   dateTo: string;

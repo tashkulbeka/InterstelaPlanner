@@ -2,12 +2,14 @@ import { getIsoWeek, median, quantile } from '@/lib/datasetEngine';
 import type {
   AggregationMethod,
   CanonicalDataset,
-  CanonicalEntity,
   EntityForecastBundle,
+  EntityPromoEvaluation,
+  ExpectationPoint,
   ForecastMethodId,
   FuturePriceStrategy,
   ModelEvaluation,
   PlannerRuntimeSettings,
+  PromoWeekRow,
   WeeklyObservation,
   WidgetConfig,
 } from '@/types/studio';
@@ -606,6 +608,7 @@ export function evaluateEntityForecasts(
   const yTest = yFull.slice(splitIdx);
   const pTest = pFull.slice(splitIdx);
   const wTest = wFull.slice(splitIdx);
+  const weeksTest = activeHist.slice(splitIdx).map((o) => o.week);
 
   const futurePrices52 = buildAssumedFuturePrices(
     activeHist,
@@ -685,6 +688,9 @@ export function evaluateEntityForecasts(
       biasMpe: stats.biasMpe,
       biasDirection: stats.biasDirection,
       fittedHistorical: pad(fullRun.fitted),
+      holdoutWeeksList: weeksTest,
+      holdoutActuals: yTest,
+      holdoutPredicted: holdFc.map((v) => Math.max(0, v)),
       forecast52: fullRun.forecast,
       ciLow52: fullRun.forecast.map((v) => Math.max(0, v + stats.errLo)),
       ciHigh52: fullRun.forecast.map((v) => Math.max(0, v + Math.max(0, stats.errHi))),
@@ -735,6 +741,166 @@ export function evaluateEntityForecasts(
     recommendedMethodId: sorted[0]?.methodId ?? 'arimax',
     assumedFuturePrices52: futurePrices52,
     models,
+  };
+}
+
+export function evaluateEntityPromotions(
+  dataset: CanonicalDataset,
+  entityId: string,
+  settings: PlannerRuntimeSettings
+): EntityPromoEvaluation {
+  const ent = dataset.entities.find((e) => e.id === entityId)!;
+  const obsList = dataset.observationsByEntity[entityId] ?? [];
+  let activeStart = obsList.findIndex((o) => o.cleanSales > 0);
+  if (activeStart < 0) activeStart = 0;
+
+  const active = obsList.slice(activeStart);
+  const X: number[][] = [];
+  const yLog: number[] = [];
+
+  active.forEach((o, i) => {
+    if (o.cleanSales <= 0 || o.imputedPrice <= 0) return;
+    const a1 = (2 * Math.PI * o.weekOfYear) / 52;
+    const isBf = o.seasonEvent === 'Black Friday' ? 1 : 0;
+    const isXmas = o.seasonEvent === 'Pre-Christmas' ? 1 : 0;
+    const tNorm = i / Math.max(1, active.length - 1);
+    X.push([
+      1,
+      Math.log(o.imputedPrice),
+      tNorm,
+      Math.sin(a1),
+      Math.cos(a1),
+      isBf,
+      isXmas,
+    ]);
+    yLog.push(Math.log(o.cleanSales));
+  });
+
+  const { coefficients, rSquared } = solveLinearRegression(X, yLog, 0.1);
+  const betaPrice = coefficients[1] ?? 0;
+  const upliftPer10PctCut = (Math.pow(0.9, betaPrice) - 1) * 100;
+  const marginFrac = Math.min(0.95, Math.max(0.05, settings.grossMarginPct / 100));
+
+  const expectationTimeline: Record<string, ExpectationPoint> = {};
+  const promoEvents: PromoWeekRow[] = [];
+  const logResiduals: { week: string; res: number }[] = [];
+
+  const rawPoints = active.map((o, i) => {
+    const a1 = (2 * Math.PI * o.weekOfYear) / 52;
+    const isBf = o.seasonEvent === 'Black Friday' ? 1 : 0;
+    const isXmas = o.seasonEvent === 'Pre-Christmas' ? 1 : 0;
+    const tNorm = i / Math.max(1, active.length - 1);
+
+    const evalLog = (p: number) =>
+      (coefficients[0] ?? 0) +
+      betaPrice * Math.log(Math.max(0.5, p)) +
+      (coefficients[2] ?? 0) * tNorm +
+      (coefficients[3] ?? 0) * Math.sin(a1) +
+      (coefficients[4] ?? 0) * Math.cos(a1) +
+      (coefficients[5] ?? 0) * isBf +
+      (coefficients[6] ?? 0) * isXmas;
+
+    const expectedAtActual = Math.max(1, Math.exp(evalLog(o.imputedPrice)));
+    const modelAtRef = Math.max(1, Math.exp(evalLog(o.regularPrice)));
+    const elastRatio = Math.pow(
+      o.regularPrice / Math.max(0.5, o.imputedPrice),
+      Math.min(0, betaPrice)
+    );
+    const regularBaseline =
+      o.imputedPrice < o.regularPrice && o.cleanSales > 0
+        ? Math.max(1, 0.6 * modelAtRef + 0.4 * (o.cleanSales * elastRatio))
+        : modelAtRef;
+
+    const res =
+      o.cleanSales > 0
+        ? Math.log(o.cleanSales) - Math.log(expectedAtActual)
+        : 0;
+    logResiduals.push({ week: o.week, res });
+
+    return { o, expectedAtActual, regularBaseline, res };
+  });
+
+  const meanRes =
+    logResiduals.reduce((a, b) => a + b.res, 0) / Math.max(1, logResiduals.length);
+  const sdRes =
+    Math.sqrt(
+      logResiduals.reduce((a, b) => a + Math.pow(b.res - meanRes, 2), 0) /
+        Math.max(1, logResiduals.length - 1)
+    ) || 0.25;
+
+  rawPoints.forEach(({ o, expectedAtActual, regularBaseline, res }) => {
+    const z = (res - meanRes) / sdRes;
+    const isHoliday = o.seasonEvent !== 'Regular Week';
+    const isCut = o.discountPct >= settings.promoThresholdPct;
+
+    let driver: ExpectationPoint['driver'] = 'Normal';
+    if (isCut && isHoliday) driver = 'Price Cut + Holiday';
+    else if (isCut) driver = 'Price Cut';
+    else if (isHoliday) driver = 'Holiday Peak';
+    else if (Math.abs(z) >= 1.5) driver = 'Unexplained Shift';
+
+    expectationTimeline[o.week] = {
+      week: o.week,
+      actualUnits: o.cleanSales,
+      expectedUnits: expectedAtActual,
+      regularBaselineUnits: regularBaseline,
+      deviationPct: ((o.cleanSales - expectedAtActual) / Math.max(1, expectedAtActual)) * 100,
+      zScore: z,
+      isAnomaly: Math.abs(z) >= 1.5,
+      driver,
+    };
+
+    if (o.cleanSales > 0 && isCut) {
+      const d = Math.min(0.95, o.discountPct / 100);
+      const extra = o.cleanSales - regularBaseline;
+      const actualUplift = (extra / Math.max(1, regularBaseline)) * 100;
+      const beRev = (d / (1 - d)) * 100;
+      const beMargin = marginFrac > d ? (d / (marginFrac - d)) * 100 : null;
+
+      const netRev = o.cleanSales * o.imputedPrice - regularBaseline * o.regularPrice;
+      const unitCost = o.regularPrice * (1 - marginFrac);
+      const netMargin =
+        o.cleanSales * (o.imputedPrice - unitCost) -
+        regularBaseline * (o.regularPrice - unitCost);
+
+      promoEvents.push({
+        entityId,
+        region: ent.region,
+        product: ent.product,
+        week: o.week,
+        actualPrice: o.imputedPrice,
+        referencePrice: o.regularPrice,
+        discountPct: o.discountPct,
+        seasonEvent: o.seasonEvent,
+        actualUnits: o.cleanSales,
+        regularBaselineUnits: regularBaseline,
+        extraUnits: extra,
+        actualUpliftPct: actualUplift,
+        breakevenRevUpliftPct: beRev,
+        breakevenMarginUpliftPct: beMargin,
+        netRevenueDelta: netRev,
+        netMarginDelta: netMargin,
+        justifiesRevenue: netRev >= 0,
+        justifiesMargin: netMargin >= 0,
+      });
+    }
+  });
+
+  return {
+    entityId,
+    region: ent.region,
+    product: ent.product,
+    priceElasticity: betaPrice,
+    upliftPer10PctCut,
+    rSquared,
+    promoWeeksCount: promoEvents.length,
+    justifiedRevCount: promoEvents.filter((p) => p.justifiesRevenue).length,
+    justifiedMarginCount: promoEvents.filter((p) => p.justifiesMargin).length,
+    totalExtraUnits: promoEvents.reduce((s, p) => s + p.extraUnits, 0),
+    netRevenueImpact: promoEvents.reduce((s, p) => s + p.netRevenueDelta, 0),
+    netMarginImpact: promoEvents.reduce((s, p) => s + p.netMarginDelta, 0),
+    expectationTimeline,
+    promoEvents,
   };
 }
 

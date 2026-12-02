@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Copy,
   Database,
@@ -24,16 +25,24 @@ import {
 import {
   MODEL_CATALOG,
   evaluateEntityForecasts,
+  evaluateEntityPromotions,
   exportForecastCsvString,
 } from '@/lib/analyticsEngine';
 import {
   buildDefaultDataset,
   parseUploadedDatasetBuffer,
 } from '@/lib/datasetEngine';
+import {
+  CARD_INSET_PX,
+  GRID_COLS,
+  ROW_PITCH_PX,
+  normalizeWidgetsGrid,
+} from '@/lib/gridLayout';
 import { AdminDataQualityPage } from '@/components/AdminDataQualityPage';
 import { AdminDatasetsPage } from '@/components/AdminDatasetsPage';
 import { AdminFilterMapPage } from '@/components/AdminFilterMapPage';
 import { DateHorizonControl } from '@/components/DateHorizonControl';
+import { FaqGuidePage } from '@/components/FaqGuidePage';
 import { MultiCheckboxDropdown } from '@/components/MultiCheckboxDropdown';
 import { ViewBuilderPage } from '@/components/ViewBuilderPage';
 import { WidgetRenderer } from '@/components/WidgetRenderer';
@@ -41,25 +50,22 @@ import type {
   BackendStatePayload,
   CanonicalDataset,
   EntityForecastBundle,
+  EntityPromoEvaluation,
   FilterDefinition,
   ForecastMethodId,
-  GridSpan,
   PlannerRuntimeSettings,
   SavedView,
 } from '@/types/studio';
 
-const LOCAL_CACHE_KEY = 'hh_view_studio_state_v3';
+const LOCAL_CACHE_KEY = 'hh_view_studio_state_v4';
 
-const SPAN_CLASS_MAP: Record<GridSpan, string> = {
-  3: 'col-span-12 sm:col-span-6 lg:col-span-3',
-  4: 'col-span-12 sm:col-span-6 lg:col-span-4',
-  6: 'col-span-12 lg:col-span-6',
-  8: 'col-span-12 lg:col-span-8',
-  9: 'col-span-12 lg:col-span-9',
-  12: 'col-span-12',
-};
-
-type RouteKey = 'view' | 'builder' | 'datasets' | 'filter_map' | 'data_quality';
+type RouteKey =
+  | 'view'
+  | 'builder'
+  | 'datasets'
+  | 'filter_map'
+  | 'data_quality'
+  | 'faq';
 
 export function StudioWorkspace() {
   const [settings, setSettings] = useState<PlannerRuntimeSettings>(
@@ -232,6 +238,43 @@ export function StudioWorkspace() {
     return map;
   }, [activeDataset, settings]);
 
+  // Evaluate Demand vs. Expectation & Promotion Break-Even per series (Task 2)
+  const promoEvaluations = useMemo(() => {
+    const map: Record<string, EntityPromoEvaluation> = {};
+    activeDataset.entities.forEach((ent) => {
+      map[ent.id] = evaluateEntityPromotions(activeDataset, ent.id, settings);
+    });
+    return map;
+  }, [activeDataset, settings]);
+
+  const readCanvasRef = useRef<HTMLDivElement>(null);
+  const [readCanvasWidth, setReadCanvasWidth] = useState(1180);
+
+  useEffect(() => {
+    const el = readCanvasRef.current;
+    if (!el) return;
+    const syncW = () => {
+      if (el.clientWidth > 0) setReadCanvasWidth(el.clientWidth);
+    };
+    syncW();
+    const ro = new ResizeObserver(syncW);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [route, activeViewId]);
+
+  const normalizedReadWidgets = useMemo(
+    () => (activeView ? normalizeWidgetsGrid(activeView.widgets) : []),
+    [activeView]
+  );
+
+  const readCanvasHeightPx = useMemo(() => {
+    const maxRow = normalizedReadWidgets.reduce(
+      (acc, w) => Math.max(acc, (w.gridY ?? 0) + (w.gridH ?? 8)),
+      10
+    );
+    return maxRow * ROW_PITCH_PX + 24;
+  }, [normalizedReadWidgets]);
+
   const datasetFilters = useMemo(
     () =>
       filterDefinitions.filter(
@@ -400,6 +443,7 @@ export function StudioWorkspace() {
         visibleHistWeeks={visibleHistWeeks}
         filterDefinitions={filterDefinitions}
         forecastBundles={forecastBundles}
+        promoEvaluations={promoEvaluations}
         settings={settings}
         onChangeDraft={setBuilderDraft}
         onUpdateSettings={(patch) =>
@@ -589,6 +633,23 @@ export function StudioWorkspace() {
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setRoute('faq')}
+              className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] cursor-pointer transition-all ${
+                route === 'faq'
+                  ? 'bg-accent-soft text-accent font-semibold'
+                  : 'text-ink hover:bg-subtle font-medium'
+              }`}
+            >
+              <BookOpen
+                className={`w-4 h-4 ${
+                  route === 'faq' ? 'text-accent' : 'text-muted'
+                }`}
+              />
+              <span>Help & FAQ</span>
+            </button>
           </div>
         </div>
 
@@ -686,6 +747,12 @@ export function StudioWorkspace() {
                 );
               }}
             />
+          </main>
+        )}
+
+        {route === 'faq' && (
+          <main className="flex-1 p-8">
+            <FaqGuidePage />
           </main>
         )}
 
@@ -803,30 +870,90 @@ export function StudioWorkspace() {
               </div>
             </header>
 
-            {/* View Dashboard Grid */}
+            {/* View Dashboard Grid (Exact 2D Magnetic Coordinates on Desktop, Stacked on Mobile) */}
             <main className="flex-1 max-w-[1440px] w-full mx-auto p-7">
-              <div className="grid grid-cols-12 gap-5">
-                {activeView.widgets.map((w) => (
-                  <div key={w.id} className={SPAN_CLASS_MAP[w.span]}>
-                    <WidgetRenderer
-                      widget={w}
-                      dataset={activeDataset}
-                      filteredEntities={filteredEntities}
-                      visibleHistWeeks={visibleHistWeeks}
-                      horizonWeeks={activeView.horizonWeeks}
-                      selectedModels={activeView.selectedModels}
-                      forecastBundles={forecastBundles}
-                      settings={settings}
-                      seasonFilterValues={
-                        activeView.filterSelections['seasonEvent'] ?? []
-                      }
-                      onUpdateSettings={(patch) => {
-                        const nextS = { ...settings, ...patch };
-                        setSettings(nextS);
-                      }}
-                    />
+              <div
+                ref={readCanvasRef}
+                className="relative w-full"
+                style={
+                  readCanvasWidth >= 640
+                    ? { height: readCanvasHeightPx }
+                    : undefined
+                }
+              >
+                {readCanvasWidth >= 640 ? (
+                  normalizedReadWidgets.map((w) => {
+                    const colPitch = readCanvasWidth / GRID_COLS;
+                    const leftPx = (w.gridX ?? 0) * colPitch + CARD_INSET_PX;
+                    const topPx = (w.gridY ?? 0) * ROW_PITCH_PX + CARD_INSET_PX;
+                    const widthPx = Math.max(
+                      160,
+                      (w.gridW ?? w.span) * colPitch - CARD_INSET_PX * 2
+                    );
+                    const heightPx = Math.max(
+                      110,
+                      (w.gridH ?? 8) * ROW_PITCH_PX - CARD_INSET_PX * 2
+                    );
+                    return (
+                      <div
+                        key={w.id}
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: 0,
+                          width: widthPx,
+                          height: heightPx,
+                          transform: `translate3d(${Math.round(leftPx)}px, ${Math.round(topPx)}px, 0)`,
+                        }}
+                      >
+                        <WidgetRenderer
+                          widget={w}
+                          dataset={activeDataset}
+                          filteredEntities={filteredEntities}
+                          visibleHistWeeks={visibleHistWeeks}
+                          horizonWeeks={activeView.horizonWeeks}
+                          selectedModels={activeView.selectedModels}
+                          forecastBundles={forecastBundles}
+                          promoEvaluations={promoEvaluations}
+                          settings={settings}
+                          seasonFilterValues={
+                            activeView.filterSelections['seasonEvent'] ?? []
+                          }
+                          explicitHeightPx={heightPx}
+                          onUpdateSettings={(patch) => {
+                            const nextS = { ...settings, ...patch };
+                            setSettings(nextS);
+                          }}
+                        />
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="space-y-4">
+                    {normalizedReadWidgets.map((w) => (
+                      <div key={w.id}>
+                        <WidgetRenderer
+                          widget={w}
+                          dataset={activeDataset}
+                          filteredEntities={filteredEntities}
+                          visibleHistWeeks={visibleHistWeeks}
+                          horizonWeeks={activeView.horizonWeeks}
+                          selectedModels={activeView.selectedModels}
+                          forecastBundles={forecastBundles}
+                          promoEvaluations={promoEvaluations}
+                          settings={settings}
+                          seasonFilterValues={
+                            activeView.filterSelections['seasonEvent'] ?? []
+                          }
+                          onUpdateSettings={(patch) => {
+                            const nextS = { ...settings, ...patch };
+                            setSettings(nextS);
+                          }}
+                        />
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             </main>
           </>
