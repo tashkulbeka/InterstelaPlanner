@@ -869,7 +869,16 @@ export function evaluateEntityForecasts(
   settings: PlannerRuntimeSettings
 ): EntityForecastBundle {
   const allHist = dataset.observationsByEntity[entityId] ?? [];
-  let activeStart = allHist.findIndex((o) => o.cleanSales > 0);
+  // 7c: Start active history at the first sustained positive-sales run (2+ consecutive positive weeks)
+  // so isolated pre-launch spikes followed by 0-unit weeks (e.g. Product 5 on 2020-08-31) don't inject zeros into active training.
+  let activeStart = allHist.findIndex(
+    (o, i) =>
+      o.cleanSales > 0 &&
+      (i + 1 >= allHist.length || allHist[i + 1].cleanSales > 0)
+  );
+  if (activeStart < 0) {
+    activeStart = allHist.findIndex((o) => o.cleanSales > 0);
+  }
   if (activeStart < 0) activeStart = 0;
 
   const activeHist = allHist.slice(activeStart);
@@ -884,14 +893,25 @@ export function evaluateEntityForecasts(
   const pFull = activeHist.map((o) => o.imputedPrice);
   const wFull = activeHist.map((o) => o.weekOfYear);
 
+  const trainHist = activeHist.slice(0, splitIdx);
   const yTrain = yFull.slice(0, splitIdx);
   const pTrain = pFull.slice(0, splitIdx);
   const wTrain = wFull.slice(0, splitIdx);
 
   const yTest = yFull.slice(splitIdx);
-  const pTest = pFull.slice(splitIdx);
   const wTest = wFull.slice(splitIdx);
   const weeksTest = activeHist.slice(splitIdx).map((o) => o.week);
+
+  // 7b: Ex-ante holdout prices — during holdout validation, ARIMAX receives assumed future prices
+  // generated strictly from training history (identical to how real future 13W prices are formed),
+  // eliminating ex-post price leakage in the holdout MAPE benchmark.
+  const holdoutAssumedPrices = buildAssumedFuturePrices(
+    trainHist,
+    weeksTest,
+    settings.futurePriceStrategy,
+    0,
+    undefined
+  );
 
   const futurePrices52 = buildAssumedFuturePrices(
     activeHist,
@@ -910,7 +930,7 @@ export function evaluateEntityForecasts(
     }
   > = {
     arimax: {
-      hold: fitARIMAX(yTrain, pTrain, wTrain, pTest, wTest),
+      hold: fitARIMAX(yTrain, pTrain, wTrain, holdoutAssumedPrices, wTest),
       full: fitARIMAX(yFull, pFull, wFull, futurePrices52, futureWeeks52),
     },
     holt_winters: {
@@ -994,11 +1014,55 @@ export function evaluateEntityForecasts(
     partialModels[k] = makeEval(k, baseRuns[k].hold.forecast, baseRuns[k].full);
   });
 
-  // 10. Ensemble Consensus: Blend Top-3 lowest holdout MAPE base models!
-  const top3 = Object.values(partialModels)
-    .filter((m): m is ModelEvaluation => Boolean(m))
-    .sort((a, b) => a.mape - b.mape)
-    .slice(0, 3);
+  // 10. Ensemble Consensus (7a): Strictly out-of-sample nested validation!
+  // Select the Top-3 base models on an earlier inner validation split inside `yTrain`
+  // so the outer `effHoldout` MAPE has zero in-sample selection optimism.
+  const baseKeys = Object.keys(baseRuns) as Exclude<BuiltInForecastMethodId, 'ensemble'>[];
+  const innerLen = Math.min(effHoldout, Math.max(4, Math.floor(yTrain.length * 0.25)));
+  const innerSplit = yTrain.length - innerLen;
+
+  let top3Ids: Exclude<BuiltInForecastMethodId, 'ensemble'>[];
+  if (innerSplit >= 8 && innerLen >= 4) {
+    const yInTrain = yTrain.slice(0, innerSplit);
+    const pInTrain = pTrain.slice(0, innerSplit);
+    const wInTrain = wTrain.slice(0, innerSplit);
+    const yInVal = yTrain.slice(innerSplit);
+    const wInVal = wTrain.slice(innerSplit);
+    const inValWeeks = trainHist.slice(innerSplit).map((o) => o.week);
+    const inValAssumedPrices = buildAssumedFuturePrices(
+      trainHist.slice(0, innerSplit),
+      inValWeeks,
+      settings.futurePriceStrategy,
+      0,
+      undefined
+    );
+
+    const innerPreds: Record<Exclude<BuiltInForecastMethodId, 'ensemble'>, number[]> = {
+      arimax: fitARIMAX(yInTrain, pInTrain, wInTrain, inValAssumedPrices, wInVal).forecast,
+      holt_winters: fitHoltWinters(yInTrain, wInTrain, wInVal).forecast,
+      trend: fitHoltTrend(yInTrain, yInVal.length).forecast,
+      theta: fitTheta(yInTrain, yInVal.length).forecast,
+      ses: fitSES(yInTrain, yInVal.length).forecast,
+      wma: fitWMA(yInTrain, yInVal.length).forecast,
+      seasonal: fitSeasonal52(yInTrain, wInTrain, wInVal).forecast,
+      linear: fitLinearOLS(yInTrain, yInVal.length).forecast,
+      naive: fitNaive(yInTrain, yInVal.length).forecast,
+    };
+
+    top3Ids = [...baseKeys]
+      .sort(
+        (a, b) =>
+          computeHoldoutStats(yInVal, innerPreds[a]).mape -
+          computeHoldoutStats(yInVal, innerPreds[b]).mape
+      )
+      .slice(0, 3);
+  } else {
+    top3Ids = ['arimax', 'holt_winters', 'theta'];
+  }
+
+  const top3 = top3Ids
+    .map((id) => partialModels[id])
+    .filter((m): m is ModelEvaluation => Boolean(m));
 
   const ensHold = yTest.map((_, idx) => {
     const vals = top3.map(
@@ -1020,7 +1084,7 @@ export function evaluateEntityForecasts(
   partialModels.ensemble = makeEval('ensemble', ensHold, {
     fitted: ensFitted,
     forecast: ensForecast,
-    summary: `Blend: ${top3.map((m) => m.shortLabel).join(' + ')}`,
+    summary: `Nested-CV Top-3: ${top3.map((m) => m.shortLabel).join(' + ')}`,
   });
 
   // 11+. Evaluate User-Defined Custom Formula Models recursively on both holdout & 52W horizon!
@@ -1157,7 +1221,7 @@ export function evaluateEntityForecasts(
     const holdCustom = runCustomFormulaSeries(
       yTrain,
       pTrain,
-      pTest,
+      holdoutAssumedPrices,
       wTest,
       yTest.length,
       cm.formula,
