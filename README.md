@@ -1,4 +1,4 @@
-# Hafen & Home — Supply Chain View Studio
+# InterstelaPlanner — Supply Chain View Studio
 
 Configurable Demand Planning, Promotion Elasticity & Multi-Model Forecasting Studio built with **Next.js (App Router) + React + TypeScript + Tailwind CSS**, ready for zero-config deployment on **Vercel**.
 
