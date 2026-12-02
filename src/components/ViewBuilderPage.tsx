@@ -179,6 +179,17 @@ export const VIZ_PALETTE: {
     icon: GitCompare,
   },
   {
+    type: 'promo_payback_summary',
+    label: 'Promo ROI Summary',
+    desc: 'Sales vs. profit & depth',
+    defaultW: 12,
+    defaultH: 10,
+    defaultX: 'product',
+    defaultY: 'revenue',
+    defaultAgg: 'sum',
+    icon: BarChart3,
+  },
+  {
     type: 'holdout_backtest',
     label: 'Holdout Test',
     desc: 'Task 3 OOS validation',
@@ -1095,6 +1106,7 @@ export function ViewBuilderPage({
                 selectedWidget.vizType !== 'promo_table' &&
                 selectedWidget.vizType !== 'holdout_backtest' &&
                 selectedWidget.vizType !== 'promo_payback' &&
+                selectedWidget.vizType !== 'promo_payback_summary' &&
                 selectedWidget.vizType !== 'price_vs_demand' &&
                 selectedWidget.vizType !== 'sales_snapshot' &&
                 selectedWidget.vizType !== 'residual_heatmap' && (

@@ -76,7 +76,7 @@ export function buildWorkbookBufferFromState(state: BackendStatePayload): Buffer
       'updated_at',
     ],
     ...state.views.map((v) => [
-      'v5',
+      'v6',
       v.id,
       v.name,
       v.category,
@@ -183,8 +183,8 @@ export function parseStateFromWorkbook(wb: XLSX.WorkBook): Partial<BackendStateP
     );
     const parsedViews: SavedView[] = [];
     for (const r of rows) {
-      // Only load v5 schema rows so legacy widgets don't override clean Task 1-3 defaults
-      if (String(r['schema_version'] || '') !== 'v5') continue;
+      // Only load v6 schema rows so legacy widgets don't override clean Task 1-3 defaults
+      if (String(r['schema_version'] || '') !== 'v6') continue;
       const id = String(r['view_id'] || '').trim();
       if (!id) continue;
 
@@ -572,7 +572,7 @@ export async function saveBackendState(
           'updated_at',
         ],
         ...nextState.views.map((v) => [
-          'v5',
+          'v6',
           v.id,
           v.name,
           v.category,
