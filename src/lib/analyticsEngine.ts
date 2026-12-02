@@ -1470,7 +1470,8 @@ export function exportForecastCsvString(
   bundles: Record<string, EntityForecastBundle>,
   selectedModelByEntity: Record<string, ForecastMethodId>,
   horizonWeeks: number,
-  entityIds?: string[]
+  entityIds?: string[],
+  activeViewModels?: ForecastMethodId[]
 ): string {
   const cols =
     entityIds && entityIds.length > 0
@@ -1479,13 +1480,34 @@ export function exportForecastCsvString(
 
   const hCount = Math.min(52, Math.max(1, Math.round(horizonWeeks)));
   const lines = [['Week', ...cols].join(',')];
+  const allowedModels =
+    activeViewModels && activeViewModels.length > 0 ? activeViewModels : null;
 
   for (let h = 0; h < hCount; h++) {
     const wk = dataset.extended52Weeks[h];
     const row = [wk];
     for (const id of cols) {
       const b = bundles[id];
-      const chosen = selectedModelByEntity[id] ?? b?.recommendedMethodId ?? 'arimax';
+      let chosen: ForecastMethodId;
+      if (allowedModels && allowedModels.length === 1) {
+        chosen = allowedModels[0];
+      } else {
+        const manual = selectedModelByEntity[id];
+        if (manual && (!allowedModels || allowedModels.includes(manual))) {
+          chosen = manual;
+        } else if (allowedModels && b) {
+          // Pick lowest-MAPE model among the models currently checked in the top bar
+          const bestAllowed = [...allowedModels]
+            .filter((mId) => Boolean(b.models[mId]))
+            .sort(
+              (a, m2) =>
+                (b.models[a]?.mape ?? Infinity) - (b.models[m2]?.mape ?? Infinity)
+            )[0];
+          chosen = bestAllowed ?? allowedModels[0];
+        } else {
+          chosen = b?.recommendedMethodId ?? 'arimax';
+        }
+      }
       const val = b?.models[chosen]?.forecast52[h] ?? 0;
       row.push(String(Math.max(0, Math.round(val))));
     }

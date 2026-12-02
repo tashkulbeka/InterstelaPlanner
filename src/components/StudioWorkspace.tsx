@@ -471,6 +471,7 @@ function mergeWithNewDefaultWidgets(savedViews: SavedView[]): SavedView[] {
 
   const handleDownloadCsv = () => {
     const horizon = activeView?.horizonWeeks ?? 13;
+    const viewModels = activeView?.selectedModels ?? [];
     const csv = exportForecastCsvString(
       activeDataset,
       forecastBundles,
@@ -478,15 +479,24 @@ function mergeWithNewDefaultWidgets(savedViews: SavedView[]): SavedView[] {
       horizon,
       filteredEntities.length < activeDataset.entities.length
         ? filteredEntities.map((e) => e.id)
-        : undefined
+        : undefined,
+      viewModels
     );
+    const modelSuffix =
+      viewModels.length === 1
+        ? `_${viewModels[0].replace(/[^a-z0-9_-]+/gi, '')}`
+        : '';
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `forecast_${horizon}w.csv`;
+    a.download = `forecast_${horizon}w${modelSuffix}.csv`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 250);
   };
 
   // Dedicated Full-Screen View Builder Route (Req #7)
