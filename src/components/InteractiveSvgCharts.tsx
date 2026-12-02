@@ -1634,7 +1634,6 @@ export interface SalesSnapshotHolidayLift {
   avgObsPrice: number;
   avgRefPrice: number;
   priceDiffPct: number;
-  priceRelation: 'above regular price' | 'at regular price' | 'below regular price';
 }
 
 export interface SalesSnapshotProductRow {
@@ -1706,7 +1705,7 @@ function wrapProductLabel(text: string, maxCharsPerLine: number): string[] {
 /**
  * 7. Sales & Holiday Seasonality Snapshot (Two-Panel 12-Col Executive SVG)
  *    - Panel A: Horizontal stacked volume by product & region + dynamic YoY / half-over-half growth
- *    - Panel B: Grouped holiday lift multiples vs. 1x normal week + automatic peak callout box
+ *    - Panel B: Grouped holiday lift multiples vs. 1x normal week
  */
 export function SalesSnapshotSvgChart({
   products,
@@ -1787,39 +1786,17 @@ export function SalesSnapshotSvgChart({
 
   // --- PANEL B GEOMETRY ---
   const allValidLifts: number[] = [];
-  let bestSpike: {
-    prodIdx: number;
-    holIdx: number;
-    product: string;
-    holiday: 'Black Friday' | 'Pre-Christmas' | 'Easter';
-    lift: number;
-    priceRelation: SalesSnapshotHolidayLift['priceRelation'];
-    color: string;
-  } | null = null;
-
-  products.forEach((prod, pIdx) => {
-    HOLIDAY_SERIES_SPEC.forEach((hSpec, hIdx) => {
+  products.forEach((prod) => {
+    HOLIDAY_SERIES_SPEC.forEach((hSpec) => {
       const found = prod.holidayLifts.find((hl) => hl.holiday === hSpec.key);
       if (found && found.liftMultiple !== null && Number.isFinite(found.liftMultiple)) {
         allValidLifts.push(found.liftMultiple);
-        if (!bestSpike || found.liftMultiple > bestSpike.lift) {
-          bestSpike = {
-            prodIdx: pIdx,
-            holIdx: hIdx,
-            product: prod.product,
-            holiday: hSpec.key,
-            lift: found.liftMultiple,
-            priceRelation: found.priceRelation,
-            color: hSpec.color,
-          };
-        }
       }
     });
   });
 
-  const showCallout = bestSpike !== null && (bestSpike as { lift: number }).lift >= 2.0;
   const rawMaxLift = Math.max(1.8, ...allValidLifts);
-  const bYMax = Math.max(2.2, rawMaxLift * (showCallout ? 1.32 : 1.18));
+  const bYMax = Math.max(2.2, rawMaxLift * 1.18);
 
   const bPlotLeft = panelB.x + 36;
   const bPlotRight = panelB.x + panelB.w - 8;
@@ -1849,74 +1826,6 @@ export function SalesSnapshotSvgChart({
     const startX = groupCenter - bGroupSpanW / 2;
     return startX + hIdx * (bBarW + bBarGap) + bBarW / 2;
   };
-
-  // Callout geometry (smart non-overlapping side placement)
-  let calloutGeom: {
-    boxX: number;
-    boxY: number;
-    boxW: number;
-    boxH: number;
-    lineX1: number;
-    lineY1: number;
-    lineX2: number;
-    lineY2: number;
-    line1: string;
-    line2: string;
-    color: string;
-  } | null = null;
-
-  if (showCallout && bestSpike) {
-    const bs = bestSpike as {
-      prodIdx: number;
-      holIdx: number;
-      product: string;
-      holiday: 'Black Friday' | 'Pre-Christmas' | 'Easter';
-      lift: number;
-      priceRelation: SalesSnapshotHolidayLift['priceRelation'];
-      color: string;
-    };
-    const peakCX = bBarCenterX(bs.prodIdx, bs.holIdx);
-    const peakY = bYAt(bs.lift);
-    const line1 = `${truncateText(bs.product, 22)}: ${bs.lift.toFixed(1)}× normal sales`;
-    const line2 = `on ${bs.holiday} (${bs.priceRelation})`;
-    const maxLineChars = Math.max(line1.length, line2.length);
-    const boxW = Math.min(bPlotW * 0.72, Math.max(158, Math.round(maxLineChars * 5.4 + 22)));
-    const maxBoxChars = Math.max(18, Math.floor((boxW - 18) / 5.4));
-    const safeLine1 = truncateText(line1, maxBoxChars);
-    const safeLine2 = truncateText(line2, maxBoxChars + 4);
-    const boxH = 34;
-    const boxY = bPlotTop + 2;
-    const placeRight = peakCX < bPlotLeft + bPlotW * 0.52;
-    let boxX = placeRight
-      ? Math.min(bPlotRight - boxW - 2, peakCX + bBarW / 2 + 18)
-      : Math.max(bPlotLeft + 4, peakCX - bBarW / 2 - boxW - 18);
-
-    // Ensure box doesn't cover the peak bar center when space is tight (e.g., 1 product)
-    if (placeRight && boxX < peakCX + bBarW / 2 + 8) {
-      boxX = bPlotRight - boxW - 2;
-    } else if (!placeRight && boxX + boxW > peakCX - bBarW / 2 - 8) {
-      boxX = bPlotLeft + 4;
-    }
-
-    const lineX1 = boxX > peakCX ? boxX : boxX + boxW;
-    const lineY1 = boxY + boxH * 0.52;
-    const lineX2 = boxX > peakCX ? peakCX + bBarW / 2 + 3 : peakCX - bBarW / 2 - 3;
-    const lineY2 = Math.max(bPlotTop + 6, Math.min(bPlotBottom - 10, peakY + 8));
-
-    calloutGeom = {
-      boxX,
-      boxY,
-      boxW,
-      boxH,
-      lineX1,
-      lineY1,
-      lineX2,
-      lineY2,
-      line1: safeLine1,
-      line2: safeLine2,
-      color: bs.color,
-    };
-  }
 
   const hoveredProductA = hoverA !== null ? products[hoverA] : null;
   const hoveredHolidayB =
@@ -2329,7 +2238,7 @@ export function SalesSnapshotSvgChart({
             );
           })}
 
-          {/* Panel B Baseline & Right-Side 1x Normal Pill */}
+          {/* Panel B Baseline */}
           <line
             x1={bPlotLeft}
             x2={bPlotRight}
@@ -2356,56 +2265,6 @@ export function SalesSnapshotSvgChart({
           >
             1× (Normal)
           </text>
-
-          {/* Dynamic Highest-Spike Callout Box (only when >= 2.0x) */}
-          {calloutGeom && (
-            <g className="pointer-events-none">
-              <line
-                x1={calloutGeom.lineX1}
-                y1={calloutGeom.lineY1}
-                x2={calloutGeom.lineX2}
-                y2={calloutGeom.lineY2}
-                stroke={calloutGeom.color}
-                strokeWidth={1.2}
-                strokeDasharray="3 2"
-              />
-              <circle
-                cx={calloutGeom.lineX2}
-                cy={calloutGeom.lineY2}
-                r={2.5}
-                fill={calloutGeom.color}
-              />
-              <rect
-                x={calloutGeom.boxX}
-                y={calloutGeom.boxY}
-                width={calloutGeom.boxW}
-                height={calloutGeom.boxH}
-                rx={7}
-                fill="#ffffff"
-                fillOpacity={0.96}
-                stroke={calloutGeom.color}
-                strokeWidth={1.1}
-              />
-              <text
-                x={calloutGeom.boxX + 9}
-                y={calloutGeom.boxY + 13.5}
-                fontSize={10.5}
-                fontWeight={600}
-                fill="#14213d"
-              >
-                {calloutGeom.line1}
-              </text>
-              <text
-                x={calloutGeom.boxX + 9}
-                y={calloutGeom.boxY + 26.5}
-                fontSize={9.5}
-                fontWeight={500}
-                fill="#526075"
-              >
-                {calloutGeom.line2}
-              </text>
-            </g>
-          )}
         </svg>
 
         {/* Interactive Tooltip for Panel A */}
@@ -2982,9 +2841,6 @@ export function PromoPaybackSummarySvgChart({
   totalPromoWeeks,
   promoThresholdPct,
   grossMarginPct,
-  deepOver25Count,
-  deepOver25ProfitWins,
-  deepOver25MarginDelta,
   svgHeight,
 }: {
   productRows: PromoPaybackProductRow[];
@@ -2992,9 +2848,6 @@ export function PromoPaybackSummarySvgChart({
   totalPromoWeeks: number;
   promoThresholdPct: number;
   grossMarginPct: number;
-  deepOver25Count: number;
-  deepOver25ProfitWins: number;
-  deepOver25MarginDelta: number;
   svgHeight: number;
 }) {
   const { ref, width: W } = useMeasuredWidth(1040);
@@ -3069,20 +2922,6 @@ export function PromoPaybackSummarySvgChart({
       }
     : { x: midX + 14, y: 4, w: W - midX - padOuter - 14, h: H - 8 };
 
-  // --- PANEL A: Sales vs. Profit Trap Callout Check ---
-  const trapRows = productRows.filter(
-    (p) => p.promoWeeks > 0 && p.netRevenueDelta > 0 && p.netMarginDelta < 0
-  );
-  const showTrapCallout = trapRows.length > 0;
-  const trapSalesGain = trapRows.reduce((s, r) => s + r.netRevenueDelta, 0);
-  const trapProfitLoss = trapRows.reduce((s, r) => s + r.netMarginDelta, 0);
-  const trapFullText =
-    trapRows.length === 1
-      ? `Sales vs. Profit Trap: ${truncateText(trapRows[0].product, 16)} boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`
-      : `Sales vs. Profit Trap: ${trapRows.length} products boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`;
-  const trapTwoLines = trapFullText.length * 5.2 + 24 > panelA.w;
-  const trapBoxH = showTrapCallout ? (trapTwoLines ? 34 : 24) : 0;
-
   // --- PANEL A GEOMETRY ---
   const longestProdLen = Math.max(...productRows.map((p) => p.product.length), 8);
   const aLabelW = Math.min(
@@ -3097,11 +2936,10 @@ export function PromoPaybackSummarySvgChart({
 
   const aPlotTop = panelA.y + 48;
   const aAxisGap = 20;
-  const aPlotBottom =
-    panelA.y + panelA.h - aAxisGap - (showTrapCallout ? trapBoxH + 8 : 4);
+  const aPlotBottom = panelA.y + panelA.h - aAxisGap - 4;
   const aPlotH = Math.max(70, aPlotBottom - aPlotTop);
   const aRowPitch = aPlotH / Math.max(1, productRows.length);
-  const aBarH = Math.max(5.5, Math.min(10.5, (aRowPitch - 9) / 2));
+  const aBarH = Math.max(5.5, Math.min(11, (aRowPitch - 9) / 2));
   const aBarPairGap = Math.max(1.5, Math.min(2.5, aRowPitch * 0.06));
   const aTwoLineLabel = aRowPitch >= 30;
   const aMaxLabelChars = Math.max(8, Math.floor((aLabelW - 8) / 6.0));
@@ -3145,55 +2983,13 @@ export function PromoPaybackSummarySvgChart({
     });
   }
 
-  // --- PANEL B: Deep-Cut Failure Callout Check ---
-  const deepProfitWinRate =
-    deepOver25Count > 0 ? (deepOver25ProfitWins / deepOver25Count) * 100 : 100;
-  const showDeepCallout = deepOver25Count > 0 && deepProfitWinRate < 20;
-  const deepLine1 = `${deepOver25ProfitWins} of ${deepOver25Count} discounts over 25% off increased profit`;
-  const deepLine2 = `(${fmtSignedEur(deepOver25MarginDelta)} ${
-    deepOver25MarginDelta < 0 ? 'margin lost' : 'net margin'
-  })`;
-
   // --- PANEL B GEOMETRY ---
   const bPlotLeft = panelB.x + 36;
   const bPlotRight = panelB.x + panelB.w - 10;
   const bPlotW = Math.max(100, bPlotRight - bPlotLeft);
   const bPlotTop = panelB.y + 52;
   const bAxisLabelH = 38;
-
-  // Test if floating callout fits cleanly above buckets 1 & 2 without touching bar % labels
-  const rightBucketsMaxPct = Math.max(
-    0,
-    ...depthBuckets.slice(1).flatMap((b) => [b.salesWinRatePct, b.profitWinRatePct])
-  );
-  const preliminaryBottom = panelB.y + panelB.h - bAxisLabelH;
-  const preliminaryH = Math.max(80, preliminaryBottom - bPlotTop);
-  const prelimYTop100 = bPlotTop + 14;
-  const prelimSpanH = Math.max(50, preliminaryBottom - prelimYTop100);
-  const rightBarsHighestLabelY =
-    preliminaryBottom - (Math.min(100, rightBucketsMaxPct) / 100) * prelimSpanH - 16;
-
-  const floatBoxH = 34;
-  const floatBoxY = bPlotTop + 2;
-  const maxDeepChars = Math.max(deepLine1.length, deepLine2.length);
-  const floatBoxW = Math.min(
-    bPlotW * 0.74,
-    Math.max(180, Math.round(maxDeepChars * 5.2 + 20))
-  );
-  const canFloatDeepCallout =
-    showDeepCallout &&
-    depthBuckets.length >= 3 &&
-    floatBoxY + floatBoxH + 10 <= rightBarsHighestLabelY &&
-    floatBoxW <= bPlotW * 0.76 &&
-    panelB.w >= 340;
-
-  const bUseBottomBanner = showDeepCallout && !canFloatDeepCallout;
-  const deepCombined = `${deepLine1} ${deepLine2}`;
-  const bBannerTwoLines =
-    bUseBottomBanner && deepCombined.length * 5.2 + 24 > panelB.w;
-  const bBottomBannerH = bUseBottomBanner ? (bBannerTwoLines ? 34 : 24) : 0;
-  const bPlotBottom =
-    panelB.y + panelB.h - bAxisLabelH - (bUseBottomBanner ? bBottomBannerH + 8 : 0);
+  const bPlotBottom = panelB.y + panelB.h - bAxisLabelH;
   const bY100 = bPlotTop + 14;
   const bSpanH = Math.max(50, bPlotBottom - bY100);
   const bYAtPct = (pct: number) =>
@@ -3207,16 +3003,6 @@ export function PromoPaybackSummarySvgChart({
   const bGroupCenterX = (idx: number) => bPlotLeft + (idx + 0.5) * bGroupW;
   const bBarLeftX = (bIdx: number, barIdx: 0 | 1) =>
     bGroupCenterX(bIdx) - bPairSpanW / 2 + barIdx * (bBarW + bBarGap);
-
-  // Floating callout box coordinates (anchored above right buckets 1 & 2, pointing directly to deepest profit bar)
-  const floatBoxX = bPlotRight - floatBoxW - 2;
-  const targetBucketIdx = Math.max(0, depthBuckets.length - 1);
-  const floatTargetX = bBarLeftX(targetBucketIdx, 1) + bBarW / 2;
-  const targetProfitPct = depthBuckets[targetBucketIdx]?.profitWinRatePct ?? 0;
-  const floatTargetY = Math.max(
-    floatBoxY + floatBoxH + 8,
-    Math.min(bPlotBottom - 20, bYAtPct(targetProfitPct) - 20)
-  );
 
   // Check if any profit bar in Panel B reached >= 50% so legend accurately reflects colors
   const anyProfitHigh = depthBuckets.some(
@@ -3501,69 +3287,6 @@ export function PromoPaybackSummarySvgChart({
             </text>
           ))}
 
-          {/* Panel A Dynamic Callout Box (Dedicated Non-Overlapping Strip) */}
-          {showTrapCallout && (() => {
-            const boxY = panelA.y + panelA.h - trapBoxH - 2;
-            const maxCharsLine = Math.max(24, Math.floor((panelA.w - 22) / 5.2));
-            const line1Text =
-              trapRows.length === 1
-                ? `Sales vs. Profit Trap: ${truncateText(trapRows[0].product, 16)} boosted sales (${fmtSignedEur(trapSalesGain)})`
-                : `Sales vs. Profit Trap: ${trapRows.length} products boosted sales (${fmtSignedEur(trapSalesGain)})`;
-            const line2Text = `while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in gross profit`;
-            return (
-              <g className="pointer-events-none">
-                <rect
-                  x={panelA.x}
-                  y={boxY}
-                  width={panelA.w}
-                  height={trapBoxH}
-                  rx={6}
-                  fill="#fff1f2"
-                  stroke="#fecdd3"
-                  strokeWidth={1}
-                />
-                {trapTwoLines ? (
-                  <>
-                    <text
-                      x={panelA.x + 10}
-                      y={boxY + 13}
-                      fontSize={9.5}
-                      fontWeight={600}
-                      fill="#be123c"
-                    >
-                      {truncateText(line1Text, maxCharsLine)}
-                    </text>
-                    <text
-                      x={panelA.x + 10}
-                      y={boxY + 26}
-                      fontSize={9.5}
-                      fontWeight={500}
-                      fill="#14213d"
-                    >
-                      {truncateText(line2Text, maxCharsLine)}
-                    </text>
-                  </>
-                ) : (
-                  <text
-                    x={panelA.x + 10}
-                    y={boxY + 15.5}
-                    fontSize={9.8}
-                    fill="#14213d"
-                  >
-                    <tspan fontWeight={700} fill="#be123c">
-                      Sales vs. Profit Trap:{' '}
-                    </tspan>
-                    <tspan fontWeight={500}>
-                      {trapRows.length === 1
-                        ? `${truncateText(trapRows[0].product, 16)} boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`
-                        : `${trapRows.length} products boosted sales (${fmtSignedEur(trapSalesGain)}), while deep cuts lost ${fmtSignedEur(trapProfitLoss)} in profit`}
-                    </tspan>
-                  </text>
-                )}
-              </g>
-            );
-          })()}
-
           {/* ===================== PANEL B ===================== */}
           <text
             x={panelB.x}
@@ -3816,107 +3539,6 @@ export function PromoPaybackSummarySvgChart({
             y2={bPlotBottom}
             stroke="#cbd5e1"
           />
-
-          {/* Panel B Dynamic Callout Box (Floating cleanly above bars when clear, else dedicated bottom strip) */}
-          {canFloatDeepCallout && (
-            <g className="pointer-events-none">
-              <line
-                x1={Math.min(floatBoxX + floatBoxW - 14, Math.max(floatBoxX + 14, floatTargetX))}
-                y1={floatBoxY + floatBoxH}
-                x2={floatTargetX}
-                y2={floatTargetY}
-                stroke="#be123c"
-                strokeWidth={1.1}
-                strokeDasharray="3 2"
-              />
-              <circle
-                cx={floatTargetX}
-                cy={floatTargetY}
-                r={2.5}
-                fill="#be123c"
-              />
-              <rect
-                x={floatBoxX}
-                y={floatBoxY}
-                width={floatBoxW}
-                height={floatBoxH}
-                rx={7}
-                fill="#fff1f2"
-                fillOpacity={0.96}
-                stroke="#be123c"
-                strokeWidth={1}
-              />
-              <text
-                x={floatBoxX + 9}
-                y={floatBoxY + 13.5}
-                fontSize={10}
-                fontWeight={600}
-                fill="#be123c"
-              >
-                {truncateText(deepLine1, Math.max(24, Math.floor((floatBoxW - 16) / 5.2)))}
-              </text>
-              <text
-                x={floatBoxX + 9}
-                y={floatBoxY + 26.5}
-                fontSize={9.5}
-                fontWeight={500}
-                fill="#14213d"
-              >
-                {truncateText(deepLine2, Math.max(24, Math.floor((floatBoxW - 16) / 5.2)))}
-              </text>
-            </g>
-          )}
-
-          {bUseBottomBanner && (() => {
-            const boxY = panelB.y + panelB.h - bBottomBannerH - 2;
-            const maxC = Math.max(24, Math.floor((panelB.w - 20) / 5.2));
-            return (
-              <g className="pointer-events-none">
-                <rect
-                  x={panelB.x}
-                  y={boxY}
-                  width={panelB.w}
-                  height={bBottomBannerH}
-                  rx={6}
-                  fill="#fff1f2"
-                  stroke="#fecdd3"
-                  strokeWidth={1}
-                />
-                {bBannerTwoLines ? (
-                  <>
-                    <text
-                      x={panelB.x + 10}
-                      y={boxY + 13}
-                      fontSize={9.5}
-                      fontWeight={600}
-                      fill="#be123c"
-                    >
-                      {truncateText(deepLine1, maxC)}
-                    </text>
-                    <text
-                      x={panelB.x + 10}
-                      y={boxY + 26}
-                      fontSize={9.5}
-                      fontWeight={500}
-                      fill="#14213d"
-                    >
-                      {truncateText(deepLine2, maxC)}
-                    </text>
-                  </>
-                ) : (
-                  <text
-                    x={panelB.x + 10}
-                    y={boxY + 15.5}
-                    fontSize={9.8}
-                    fontWeight={600}
-                    fill="#be123c"
-                  >
-                    {truncateText(deepCombined, maxC)}
-                  </text>
-                )}
-              </g>
-            );
-          })()}
         </svg>
 
         {/* Interactive Tooltip for Panel A */}
